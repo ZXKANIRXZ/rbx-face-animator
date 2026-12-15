@@ -159,9 +159,9 @@ FP.ResetFace(characterRig)
   <img src="docs/media/banners/quick_start.webp" width="100%" alt="Quick Start" />
 </p>
 
-### 1. Download & Install ([GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) · [Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter))
+### 1. Download & Install ([GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) · [Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta))
 - **Blender (`4.2+` / `5.x`):** Download `kanir_rbx_face_animator_v3.18.2.zip` from [GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) → in Blender open **Edit → Preferences → Get Extensions → ▾ (top right) → Install from Disk...** *(bundled community face packs are included inside `pack/`!)*.
-- **Roblox Studio (1-Click — Recommended):** Install directly from the **[Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter)** *(or manually download `KanirRBXFaceStudio_v5.14.rbxmx` from Releases into `%LOCALAPPDATA%\Roblox\Plugins\` and reopen Studio)*.
+- **Roblox Studio (1-Click — Recommended):** Install directly from the **[Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta)** *(or manually download `KanirRBXFaceStudio_v5.14.rbxmx` from Releases into `%LOCALAPPDATA%\Roblox\Plugins\` and reopen Studio)*.
 
 ### 2. Animate & Export
 1. **Blender:** Select your R6 or R15 Rig → open **Kanır Face** (`N` panel) → choose **Hybrid** (or Full / Split / Pupil Eye) → animate expressions & control bones → click **Copy for Studio**.
