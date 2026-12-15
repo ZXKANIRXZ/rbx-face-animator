@@ -1,0 +1,193 @@
+<p align="center">
+  <img src="docs/media/logo/kanir_face_logo_final.png" width="72" alt="Kanır Face Logo" />
+</p>
+
+<h1 align="center">Kanır RBX Face Animator &amp; Kanır RBX Face Importer</h1>
+
+<p align="center">
+  <strong>Blender Add-on <code>v3.18.2</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
+  <strong>Roblox Studio Plugin <code>v5.14</code></strong> (<code>KanirRBXFaceStudio.rbxmx</code>) &nbsp;·&nbsp;
+  <strong>Runtime <code>RBXFacePlayer v4.12</code></strong>
+</p>
+
+> [!NOTE]
+> **Open Beta:** This project is currently in **Open Beta**. It has been tested across R6 & R15 workflows, but if you run into any bugs, installation hiccups, or have suggestions, please report them via **[GitHub Issues](https://github.com/ZXKANIRXZ/rbx-face-animator/issues)**!
+
+<p align="center">
+  <img src="docs/media/showcase.webp" width="100%" alt="Kanır RBX Face Animator — Blender to Roblox Studio & Eclipse Animator Showcase" />
+</p>
+
+---
+
+<p align="center">
+  <img src="docs/media/banners/what_is_this_plugin_for.webp" width="100%" alt="What is this plugin for?" />
+</p>
+
+I originally built this tool just to add 2D Roblox face animations to my own Blender animations and short films. As I kept working on it, the add-on grew into something much bigger, so I decided to share it on GitHub and build a full Roblox Studio exporter as well.
+
+Today, it is an end-to-end **Blender ↔ Roblox Studio 2D face animation pipeline** for **R6 and R15** rigs: animate expressive faces, eyes, pupils, and mouths right inside Blender, and send them straight into Roblox Studio for **short films, in-game cutscenes, or Eclipse Animator** — without manually rigging or keyframing decals one by one.
+
+---
+
+<p align="center">
+  <img src="docs/media/banners/features.webp" width="100%" alt="Features" />
+</p>
+
+### Blender Add-on (`v3.18.2` · `kanir_rbx_face_animator`)
+- **Non-Destructive R6 & R15 Rigging:** Never touches your body Armature keyframes; auto-detects `FRONT` orientation and works cleanly alongside `rbxmonkey` / Roblox Blender rigs.
+- **3D Look-At Target:** Constraint-based `RBX_LookTarget` sphere so eyes & pupils naturally track any 3D point or camera, with `CONSTANT` Influence hold, `CONSTANT` Lock/Unlock Camera, and 1:1 export to Studio.
+- **Auto-Blink (with Pupil Hide) & Idle Face Loop:** Generate natural blinks across any frame range (automatically hides pupils during blinks in Hybrid/Pupil Eye mode) or build custom-order Idle Face Loops for Eyes and Mouth.
+- **Expression Presets:** Save, load, and share versioned expression preset codes with instant frame-accurate keyframing.
+- **Nested Folder Catalog Gallery (60 FPS):** Reddit/YouTube-style collapsible folder tree supporting unlimited nested subfolders inside `faces/`, `eyes/`, `mouths/`, `extras/`, and `pack/`, with Pick-Up & Drop moving (`GRIP`) and custom thumbnail backgrounds.
+- **Multi-Character Isolation:** Native `PointerProperty` scene-wide one-click isolation so duplicated rigs (`Duplicate Collection`, `Shift+D`, `Ctrl+C/V`) never conflict.
+- **Bilingual UI:** Switch between **English** and **Turkish** anytime inside the panel.
+
+![Blender Face Rig Preview](docs/images/blender_face_rig.png)
+
+### Roblox Studio Plugin (`v5.14` · `KanirRBXFaceStudio.rbxmx` · `RBXFacePlayer v4.12`)
+- **1:1 Blender ↔ Studio Parity (R6 & R15):** Supports both classic `SpecialMesh` heads and modern R15 `MeshPart` heads with calibrated scale, orbit radius, and depth ordering.
+- **Live Preview, Preload & Video-Style Scrubber:** Real-time top status strip (`Rig` · `JSON` · `Body`), automatic `Decal` preloading with progress bar, frame-by-frame stepping (`-1F` / `+1F`), unlimited JSON length (chunked storage), and one-click **`↺ Reset Rig & Face`**.
+- **Unified Cutscene Packs (`ReplicatedStorage.RBXCutscenes`):** Bundles Body `KeyframeSequence`, Blender `FaceData`, preloaded `FaceAssets`, and a ready-to-use `Play` module into a single folder — works immediately in Studio Playtest (`F5`) even before publishing the body animation.
+- **Eclipse Animator Integration:** Injects both R6 & R15 Motor6D motion and `EclipseProperties` (`Texture` + `OrigFace_Hide`) directly into Eclipse Animator saves, or pulls Eclipse animations into a Cutscene Pack.
+- **Built-in Facepack PNG Exporter (Tab 2):** Exports Studio Decal facepacks to transparent `name_id.png` files via a local `127.0.0.1` bridge, with an optional **Keep Subfolders** toggle (off by default so PNGs save cleanly into your chosen folder).
+
+![Eclipse Animator Face Timeline](docs/images/eclipse_face_animation.jpg)
+
+---
+
+<p align="center">
+  <img src="docs/media/banners/animation_styles.webp" width="100%" alt="Animation Styles & Modes" />
+</p>
+
+You can choose the exact style your project needs — or mix them together in the same animation:
+
+| Mode | What It Does | Best For |
+|---|---|---|
+| **Full Face (`FULL`)** | Single full-face texture layer (`Face_Ctrl`) with swap, slide, rotate, and squash & stretch. | Classic Roblox faces, quick swaps. |
+| **Split (`SPLIT`)** | Separate **Eyes** (`Eye_Ctrl`) and **Mouth** (`Mouth_Ctrl`) layers. Supports **Dual Eyes** (`LeftEye_Ctrl` / `RightEye_Ctrl`) for asymmetric expressions. | Talking, lip-sync, expressive cartoon/anime styles. |
+| **Pupil Eye (`PUPIL_EYE`)** | Eye whites + independent moving pupils (`Pupil_Ctrl`, `LeftPupil_Ctrl`, `RightPupil_Ctrl`) clipped to eye bounds, with 3D Look-At support. | Expressive eye tracking, short films, stylised characters. |
+| **Hybrid (`HYBRID` — Recommended)** | Combines **all three** (`Full = 0`, `Split = 1`, `Pupil Eye = 2`) in one rig and lets you switch mid-animation with a single keyframe. | Cutscenes & films that mix classic faces with animated pupils. |
+| **Extras / FX (`1–8` Layers)** | Up to 8 extra overlay layers (`RBXExtraPart`..`RBXExtraPart_8`) for blush, sweatdrops, anger marks, or glasses. | Anime/cartoon reaction effects. |
+
+**Roblox Studio Rig Setup Modes:**
+- **`⚙ Motor6D` (Recommended):** Uses ultra-thin curved-orbit `Motor6D` layers on `Head` so faces can slide, rotate, scale, track 3D Look-At targets, and work with Cutscene Packs & Eclipse Animator.
+- **`✨ Clean Decal`:** Places layered `Decal`s directly on `Head` with zero extra parts — ideal if you only want lightweight static expression swaps.
+
+---
+
+<p align="center">
+  <img src="docs/media/banners/in_game_scripts_api.webp" width="100%" alt="In-Game Scripts & API" />
+</p>
+
+You don't need to build any animation system from scratch. When you click **Create Cutscene Pack** in Studio, the plugin creates everything for you in `ReplicatedStorage`:
+
+```text
+ReplicatedStorage/
+├── RBXFacePlayer                  # Shared runtime engine (require this once)
+└── RBXCutscenes/
+    └── MyCutscene/                # Your self-contained Cutscene Pack
+        ├── Play                   # Ready-to-use controller (Cutscene.Start / Cutscene.Info)
+        ├── FaceData               # Exported Blender face keyframes (auto-chunked if large)
+        ├── FaceAssets             # Preloaded Decal cache (zero flicker on swap)
+        ├── BodyAnim               # Optional body KeyframeSequence (works in F5 immediately)
+        └── BodyAnimId             # StringValue: paste published rbxassetid:// here for live games
+```
+
+### 1. Play a Cutscene in 1 Line (and Chain Cutscenes)
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local FP = require(ReplicatedStorage:WaitForChild("RBXFacePlayer"))
+
+-- Play a saved pack by name and wait until it finishes:
+FP.PlayPack(characterRig, "IntroScene", false):Wait()
+FP.PlayPack(characterRig, "BossLaugh", false):Wait()
+```
+
+### 2. Full Control Over a Running Cutscene (`CutsceneHandle`)
+```lua
+local Cutscene = require(ReplicatedStorage.RBXCutscenes.IntroScene.Play)
+
+print(Cutscene.Info.Name, Cutscene.Info.Duration, Cutscene.Info.Mode)
+
+local handle = Cutscene.Start(characterRig, false) -- (rig, looped)
+handle.Completed:Once(function()
+	print("Cutscene finished!")
+end)
+
+-- Available controls on every handle:
+handle:Pause()
+handle:Resume()
+handle:IsPlaying() -- boolean
+handle:Wait()      -- yields until finished
+handle:Stop()      -- stops early and automatically restores Idle / Static / Original face
+```
+
+### 3. Dynamic Gameplay Faces (Idle Blink, Reactions & Health)
+```lua
+local FP = require(ReplicatedStorage:WaitForChild("RBXFacePlayer"))
+
+-- 1) Automatic blinking Idle (automatically pauses during cutscenes and resumes when done!):
+local idle = FP.StartIdle(characterRig, {
+	eye = 105279623384749,
+	mouth = 11512365727,
+	blinkEye = 11526531519,
+	blinkIntervalMin = 2.5,
+	blinkIntervalMax = 5.5,
+})
+-- Tip: You can also pass a FaceData module directly: FP.StartIdle(characterRig, faceData)
+
+-- 2) Set a static expression (optional offsets: { x, y, sx, sy, rot }):
+FP.SetStaticExpression(characterRig, { eye = 105279623384749, mouth = 11512365727 })
+
+-- 3) Play a temporary 1-second reaction (auto-returns to Idle -> last Static -> Original face):
+FP.TriggerReaction(characterRig, { mouth = 11512440500 }, 1.0)
+
+-- 4) Auto-react whenever the character takes damage:
+FP.BindHealthReaction(characterRig, { mouth = 11512310200 }, 0.6)
+
+-- 5) Reset back to the character's original Roblox face:
+FP.ResetFace(characterRig)
+```
+
+### 4. Multiplayer Tip & Publishing Live Games
+- **Multiplayer (`Server → Clients`):** Fire a `RemoteEvent:FireAllClients(characterRig, "IntroScene", false)` from the Server and call `FP.PlayPack(...)` inside a `LocalScript`. Running face updates on each client gives smooth 60 FPS playback with zero server replication lag.
+- **Published Games:** `BodyAnim` works automatically in Studio Playtest (`F5`). Before publishing your game, right-click `BodyAnim` inside the pack → **Save to Roblox** → paste the `rbxassetid://...` into `BodyAnimId`. *(If forgotten in a live game, `Play.Start` prints a helpful warning in Output.)*
+
+---
+
+<p align="center">
+  <img src="docs/media/banners/quick_start.webp" width="100%" alt="Quick Start" />
+</p>
+
+### 1. Download & Install ([GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) · [Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter))
+- **Blender (`4.2+` / `5.x`):** Download `kanir_rbx_face_animator_v3.18.2.zip` from [GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) → in Blender open **Edit → Preferences → Get Extensions → ▾ (top right) → Install from Disk...** *(bundled community face packs are included inside `pack/`!)*.
+- **Roblox Studio (1-Click — Recommended):** Install directly from the **[Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter)** *(or manually download `KanirRBXFaceStudio_v5.14.rbxmx` from Releases into `%LOCALAPPDATA%\Roblox\Plugins\` and reopen Studio)*.
+
+### 2. Animate & Export
+1. **Blender:** Select your R6 or R15 Rig → open **Kanır Face** (`N` panel) → choose **Hybrid** (or Full / Split / Pupil Eye) → animate expressions & control bones → click **Copy for Studio**.
+2. **Roblox Studio (`Kanır Face Importer`):**
+   - **Card 1:** Select your Rig → choose **`⚙ Motor6D`** (or `✨ Clean Decal`) → **Setup Face System on Rig**.
+   - **Card 2:** Paste JSON (`Ctrl+V`) → **▶ Face Preview**.
+   - **Card 3:** Bind your body `KeyframeSequence` → **▶ Preview Both (Body+Face)** → **🎬 Create Cutscene Pack** *(or inject into Eclipse Animator)*.
+
+---
+
+## Included Community Face Packs & Credits
+
+The release `.zip` comes with three popular community face packs pre-organized inside `pack/` so you can start testing right away:
+
+- **AltiWyre's Face Pack** (eyes, mouths, speech phonemes, pupils, full faces & FX) — created by **[@AltiWyre](https://www.roblox.com/users/51636134/profile)** *(Roblox Creator Marketplace / Toolbox)*.
+- **Playtime Face Pack** (simple, silly/cute, alternates & misc expressions) — created by **[@playtimeyaa](https://www.roblox.com/users/667560314/profile)** *(Roblox Creator Marketplace / Toolbox)*.
+- **Zill's Eye Pack V3** (pupil eye backgrounds & separate pupils) — created by **Zill** *(Roblox Creator Marketplace / Toolbox)*.
+
+*(Note: All credit for these face assets belongs to their original creators. If you are the creator of any bundled pack and prefer it not to be included out-of-the-box, please reach out and I will remove it immediately.)*
+
+- **Inspiration Credit:** Clean head decal workflow inspired by [mr-xen0/rbx-faceanim-exporter](https://github.com/mr-xen0/rbx-faceanim-exporter).
+
+---
+
+## License
+
+This project uses a clean dual-license structure (see [LICENSE](LICENSE)):
+- **Blender Add-on (`blender_addon/`):** Licensed under **GNU GPL v3.0 or later (`GPL-3.0-or-later`)**, as required for Blender Python add-ons.
+- **Roblox Studio Plugin & `RBXFacePlayer` Runtime (`roblox_studio_plugin/`):** Licensed under the **MIT License** — free to use, modify, and ship in any personal or commercial Roblox experience.

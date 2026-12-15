@@ -1,0 +1,17 @@
+schema_version = "3.2.0"
+
+id = "kanir_rbx_face_animator"
+version = "3.18.2"
+name = "Kanır RBX Face Animator"
+tagline = "Keyframe-driven 2D face animator for Roblox rigs (Kanır RBX Face Importer)"
+maintainer = "Kanır (ZXKANIRXZ)"
+type = "add-on"
+
+blender_version_min = "4.2.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+[permissions]
+files = "Read face PNG library from disk and export face keyframe JSON"
