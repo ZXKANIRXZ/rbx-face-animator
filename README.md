@@ -6,12 +6,21 @@
 
 <p align="center">
   <strong>Blender Add-on <code>v3.18.2</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
-  <strong>Roblox Studio Plugin <code>v5.14</code></strong> (<code>KanirRBXFaceStudio.rbxmx</code>) &nbsp;·&nbsp;
+  <strong>Roblox Studio Plugin <code>v5.14</code></strong> &nbsp;·&nbsp;
   <strong>Runtime <code>RBXFacePlayer v4.12</code></strong>
 </p>
 
-> [!NOTE]
-> **Open Beta:** This project is currently in **Open Beta**. It has been tested across R6 & R15 workflows, but if you run into any bugs, installation hiccups, or have suggestions, please report them via **[GitHub Issues](https://github.com/ZXKANIRXZ/rbx-face-animator/issues)**!
+<p align="center">
+  <a href="https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta"><strong>Roblox Creator Store (1-Click Studio Plugin)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest"><strong>Download Blender Add-on (.zip)</strong></a>
+</p>
+
+> [!WARNING]
+> ### BETA NOTICE — PLEASE READ FIRST
+> This project is currently in **Beta**. I've tested it on my own setup with R6 and R15 rigs, **but it hasn't been long-term tested on other PCs, Blender setups, or across every export style yet.**
+>
+> If you run into any bugs, weird export behavior, or broken workflows, please let me know via **[GitHub Issues](https://github.com/ZXKANIRXZ/rbx-face-animator/issues)**, on the **DevForum thread**, or on **Discord** — I'll fix and push updates as quickly as I can.
 
 <p align="center">
   <img src="docs/media/showcase.webp" width="100%" alt="Kanır RBX Face Animator — Blender to Roblox Studio & Eclipse Animator Showcase" />
@@ -23,9 +32,9 @@
   <img src="docs/media/banners/what_is_this_plugin_for.webp" width="100%" alt="What is this plugin for?" />
 </p>
 
-I originally built this tool just to add 2D Roblox face animations to my own Blender animations and short films. As I kept working on it, the add-on grew into something much bigger, so I decided to share it on GitHub and build a full Roblox Studio exporter as well.
+I originally made this add-on just to add 2D Roblox face animations to my own Blender animations and short films. As I kept working on it, it grew way past what I originally planned, so I decided to put it on GitHub and build a Roblox Studio plugin to go with it.
 
-Today, it is an end-to-end **Blender ↔ Roblox Studio 2D face animation pipeline** for **R6 and R15** rigs: animate expressive faces, eyes, pupils, and mouths right inside Blender, and send them straight into Roblox Studio for **short films, in-game cutscenes, or Eclipse Animator** — without manually rigging or keyframing decals one by one.
+Basically, it lets you animate 2D faces, eyes, moving pupils, mouths, and FX on **R6 and R15** rigs directly inside Blender, then bring those animations straight into Roblox Studio for **short films, in-game cutscenes, or Eclipse Animator** — without having to rig faces from scratch or manually keyframe decals one by one.
 
 ---
 
