@@ -1,4 +1,4 @@
--- Kanır RBX Face Importer — All-in-One Roblox Studio Plugin (v5.14)
+-- Kanır RBX Face Importer — All-in-One Roblox Studio Plugin (v5.15)
 -- Tab 1 (Main): Clean Head Decal OR Motor6D Rig Setup, Video-Style Timeline Scrubber, Unlimited JSON File Import, Moon-Free Combined Preview & Unified Cutscene Pack, Eclipse Animator + Moon Animator 2 Export
 -- Tab 2 (Side): Facepack Decal -> Transparent PNG (name_id.png) Exporter
 -- Moon Animator 2 save workflow inspired by mr-xen0
@@ -33,7 +33,7 @@ local BRIDGE_HEALTH_URL = "http://127.0.0.1:28765/health"
 -- RUNTIME MODULE SOURCE (installed into ReplicatedStorage.RBXFacePlayer)
 -- ============================================================================
 local PLAYER_MODULE_SOURCE = [[
--- RBXFacePlayer (v4.12): Plays Blender / Cutscene Pack face animations on any R6/R15 character.
+-- RBXFacePlayer (v4.13): Plays Blender / Cutscene Pack face animations on any R6/R15 character.
 -- Supports BOTH Clean Head Decal mode (zero extra parts/Motor6Ds) AND Animated Motor6D mode!
 --
 -- === QUICK CUTSCENE & AI SCRIPTER GUIDE ===
@@ -607,6 +607,8 @@ function RBXFacePlayer.SetupCharacter(target, setupMode)
 	else
 		ensureMotorDecalLayer(head, "RBXFullFacePart", "FullFaceMotor", 0.015)
 		ensureMotorDecalLayer(head, "RBXEyePart", "EyeMotor", 0.018)
+		ensureMotorDecalLayer(head, "RBXLeftEyePart", "LeftEyeMotor", 0.019)
+		ensureMotorDecalLayer(head, "RBXRightEyePart", "RightEyeMotor", 0.020)
 		ensureMotorDecalLayer(head, "RBXPupilPart", "PupilMotor", 0.032)
 		ensureMotorDecalLayer(head, "RBXLeftPupilPart", "LeftPupilMotor", 0.0324)
 		ensureMotorDecalLayer(head, "RBXRightPupilPart", "RightPupilMotor", 0.0328)
@@ -1929,7 +1931,7 @@ local widgetInfo = DockWidgetPluginGuiInfo.new(
 	Enum.InitialDockState.Float, false, false, 425, 620, 340, 440
 )
 local widget = plugin:CreateDockWidgetPluginGui("RBXFaceStudioWidget", widgetInfo)
-widget.Title = "Kanır RBX Face Importer v5.14"
+widget.Title = "Kanır RBX Face Importer v5.15"
 
 local root = Instance.new("Frame")
 root.Size = UDim2.fromScale(1, 1)
@@ -1976,7 +1978,7 @@ verBadge.Size = UDim2.fromOffset(36, 16)
 verBadge.Position = UDim2.fromOffset(82, 9)
 verBadge.BackgroundColor3 = Color3.fromRGB(28, 29, 36)
 verBadge.TextColor3 = Color3.fromRGB(220, 224, 236)
-verBadge.Text = "v5.14"
+verBadge.Text = "v5.15"
 verBadge.Font = Enum.Font.GothamBold
 verBadge.TextSize = 9
 verBadge.Parent = header
@@ -3668,6 +3670,8 @@ local function setupSelectedRig(overrideMode)
 		for _, pair in ipairs({
 			{"RBXFullFacePart", "FullFaceMotor"},
 			{"RBXEyePart", "EyeMotor"},
+			{"RBXLeftEyePart", "LeftEyeMotor"},
+			{"RBXRightEyePart", "RightEyeMotor"},
 		{"RBXPupilPart", "PupilMotor"},
 		{"RBXLeftPupilPart", "LeftPupilMotor"},
 		{"RBXRightPupilPart", "RightPupilMotor"},
@@ -3699,6 +3703,8 @@ local function setupSelectedRig(overrideMode)
 		end
 		ensurePluginMotorDecalLayer(head, "RBXFullFacePart", "FullFaceMotor", 0.015)
 		ensurePluginMotorDecalLayer(head, "RBXEyePart", "EyeMotor", 0.018)
+		ensurePluginMotorDecalLayer(head, "RBXLeftEyePart", "LeftEyeMotor", 0.019)
+		ensurePluginMotorDecalLayer(head, "RBXRightEyePart", "RightEyeMotor", 0.020)
 		ensurePluginMotorDecalLayer(head, "RBXPupilPart", "PupilMotor", 0.032)
 		ensurePluginMotorDecalLayer(head, "RBXLeftPupilPart", "LeftPupilMotor", 0.0324)
 		ensurePluginMotorDecalLayer(head, "RBXRightPupilPart", "RightPupilMotor", 0.0328)
@@ -3996,6 +4002,8 @@ local function stopPreview()
 		for _, pair in ipairs({
 			{"RBXFullFacePart", "FullFaceMotor"},
 			{"RBXEyePart", "EyeMotor"},
+			{"RBXLeftEyePart", "LeftEyeMotor"},
+			{"RBXRightEyePart", "RightEyeMotor"},
 		{"RBXPupilPart", "PupilMotor"},
 		{"RBXLeftPupilPart", "LeftPupilMotor"},
 		{"RBXRightPupilPart", "RightPupilMotor"},
@@ -5483,6 +5491,8 @@ moonInjectBtn.MouseButton1Click:Connect(function()
 	if existingMode == "MOTOR6D" or head:FindFirstChild("FullFaceMotor") or head:FindFirstChild("EyeMotor") then
 		ensurePluginMotorDecalLayer(head, "RBXFullFacePart", "FullFaceMotor", 0.015)
 		ensurePluginMotorDecalLayer(head, "RBXEyePart", "EyeMotor", 0.018)
+		ensurePluginMotorDecalLayer(head, "RBXLeftEyePart", "LeftEyeMotor", 0.019)
+		ensurePluginMotorDecalLayer(head, "RBXRightEyePart", "RightEyeMotor", 0.020)
 		ensurePluginMotorDecalLayer(head, "RBXPupilPart", "PupilMotor", 0.032)
 		ensurePluginMotorDecalLayer(head, "RBXLeftPupilPart", "LeftPupilMotor", 0.0324)
 		ensurePluginMotorDecalLayer(head, "RBXRightPupilPart", "RightPupilMotor", 0.0328)
@@ -5740,7 +5750,7 @@ moonBakeBtn.MouseButton1Click:Connect(function()
 
 	-- 1) FaceData ModuleScript (auto-chunks >170 KB animations so unlimited length works!)
 	local encoded = HttpService:JSONEncode(payload)
-	writeFaceDataModule(pack, "FaceData", encoded, "-- RBX Face Studio v5.14 — FaceData (" .. sourceNote .. ")")
+	writeFaceDataModule(pack, "FaceData", encoded, "-- RBX Face Studio v5.15 — FaceData (" .. sourceNote .. ")")
 
 	-- 1b) FaceAssets Decal Cache Folder (auto-replicated & preloaded as real Decal instances for instant zero-lag swaps!)
 	ensureFaceAssetsFolder(pack, "FaceAssets", payload)
@@ -5783,7 +5793,7 @@ moonBakeBtn.MouseButton1Click:Connect(function()
 	-- 4) Play ModuleScript (1-line API for Human & AI Scripters — auto-preloads Decal instances from FaceAssets!)
 	local playMod = Instance.new("ModuleScript")
 	playMod.Name = "Play"
-	playMod.Source = [[-- RBX Face Studio v5.14 — Unified Cutscene Pack Player
+	playMod.Source = [[-- RBX Face Studio v5.15 — Unified Cutscene Pack Player
 -- === USAGE (1 LINE) ===
 --   local Cutscene = require(game.ReplicatedStorage.RBXCutscenes.]] .. packName .. [[.Play)
 --   local handle = Cutscene.Start(characterRig, false) -- true = looped
@@ -6162,7 +6172,12 @@ local function validateRigForFaceData(head, data)
 		return true, nil
 	else
 		if hasDualEyes and (not findPluginLayerPart(head, "RBXLeftEyePart") or not findPluginLayerPart(head, "RBXRightEyePart")) then
-			return false, L("err_rig_missing_eye")
+			if findPluginLayerPart(head, "RBXEyePart") then
+				ensurePluginMotorDecalLayer(head, "RBXLeftEyePart", "LeftEyeMotor", 0.019)
+				ensurePluginMotorDecalLayer(head, "RBXRightEyePart", "RightEyeMotor", 0.020)
+			else
+				return false, L("err_rig_missing_eye")
+			end
 		end
 		if hasEye and not findPluginLayerPart(head, "RBXEyePart") then
 			return false, L("err_rig_missing_eye")
@@ -6631,7 +6646,7 @@ saveModBtn.MouseButton1Click:Connect(function()
 		folder,
 		"FaceAnim_" .. tostring(os.time()),
 		rawJson,
-		"-- RBX Face Studio v5.14 Data Module\n--   local RBXFacePlayer = require(game.ReplicatedStorage.RBXFacePlayer)\n--   local faceData = require(script)\n--   local cs = RBXFacePlayer.PlayCutscene(character, \"rbxassetid://YOUR_BODY_ANIM_ID\", faceData, false)"
+		"-- RBX Face Studio v5.15 Data Module\n--   local RBXFacePlayer = require(game.ReplicatedStorage.RBXFacePlayer)\n--   local faceData = require(script)\n--   local cs = RBXFacePlayer.PlayCutscene(character, \"rbxassetid://YOUR_BODY_ANIM_ID\", faceData, false)"
 	)
 	Selection:Set({mod})
 	setStatus(string.format(L("saved_mod"), mod.Name), C.purple)
@@ -6952,7 +6967,7 @@ makeScriptBtn.MouseButton1Click:Connect(function()
 	local sc = Instance.new("Script")
 	sc.Name = "RBXFaceCutsceneExample"
 	sc.Disabled = true
-	sc.Source = [[-- RBX Face Studio v5.14 — Cutscene / Synchronized Playback Example
+	sc.Source = [[-- RBX Face Studio v5.15 — Cutscene / Synchronized Playback Example
 -- 1) Publish your merged KeyframeSequence (AnimSaves/<Name>_WithFace) to Roblox and copy its Animation ID.
 -- 2) Paste the Animation ID below and set Enabled = true (or call PlayCutscene from your own LocalScript/Script).
 

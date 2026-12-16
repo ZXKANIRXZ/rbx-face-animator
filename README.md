@@ -5,9 +5,9 @@
 <h1 align="center">Kanır RBX Face Animator &amp; Kanır RBX Face Importer</h1>
 
 <p align="center">
-  <strong>Blender Add-on <code>v3.18.2</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
-  <strong>Roblox Studio Plugin <code>v5.14</code></strong> &nbsp;·&nbsp;
-  <strong>Runtime <code>RBXFacePlayer v4.12</code></strong>
+  <strong>Blender Add-on <code>v3.18.4</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
+  <strong>Roblox Studio Plugin <code>v5.15</code></strong> &nbsp;·&nbsp;
+  <strong>Runtime <code>RBXFacePlayer v4.13</code></strong>
 </p>
 
 <p align="center">
@@ -38,11 +38,31 @@ Basically, it lets you animate 2D faces, eyes, moving pupils, mouths, and FX on 
 
 ---
 
+## Side-by-Side Preview (Blender ↔ Roblox Studio 1:1)
+
+Left: **Blender Viewport** · Right: **Roblox Studio** *(real-time playback, zero manual tweaks after export)*
+
+### Full Face Mode (`FULL`)
+<p align="center">
+  <img src="docs/media/compare/compare_full_face.webp" width="100%" alt="Blender vs Roblox Studio 1:1 Comparison — Full Face Mode" />
+  <br />
+  <sub><a href="docs/media/compare/compare_full_face.mp4">Download HD MP4 (1440×720 · 30fps)</a></sub>
+</p>
+
+### Split Mode — Eyes &amp; Mouth (`SPLIT`)
+<p align="center">
+  <img src="docs/media/compare/compare_split_eyes_mouth.webp" width="100%" alt="Blender vs Roblox Studio 1:1 Comparison — Split Eyes and Mouth Mode" />
+  <br />
+  <sub><a href="docs/media/compare/compare_split_eyes_mouth.mp4">Download HD MP4 (1440×720 · 30fps)</a></sub>
+</p>
+
+---
+
 <p align="center">
   <img src="docs/media/banners/features.webp" width="100%" alt="Features" />
 </p>
 
-### Blender Add-on (`v3.18.2` · `kanir_rbx_face_animator`)
+### Blender Add-on (`v3.18.4` · `kanir_rbx_face_animator`)
 - **Non-Destructive R6 & R15 Rigging:** Never touches your body Armature keyframes; auto-detects `FRONT` orientation and works cleanly alongside `rbxmonkey` / Roblox Blender rigs.
 - **3D Look-At Target:** Constraint-based `RBX_LookTarget` sphere so eyes & pupils naturally track any 3D point or camera, with `CONSTANT` Influence hold, `CONSTANT` Lock/Unlock Camera, and 1:1 export to Studio.
 - **Auto-Blink (with Pupil Hide) & Idle Face Loop:** Generate natural blinks across any frame range (automatically hides pupils during blinks in Hybrid/Pupil Eye mode) or build custom-order Idle Face Loops for Eyes and Mouth.
@@ -53,7 +73,7 @@ Basically, it lets you animate 2D faces, eyes, moving pupils, mouths, and FX on 
 
 ![Blender Face Rig Preview](docs/images/blender_face_rig.png)
 
-### Roblox Studio Plugin (`v5.14` · `KanirRBXFaceStudio.rbxmx` · `RBXFacePlayer v4.12`)
+### Roblox Studio Plugin (`v5.15` · `KanirRBXFaceStudio.rbxmx` · `RBXFacePlayer v4.13`)
 - **1:1 Blender ↔ Studio Parity (R6 & R15):** Supports both classic `SpecialMesh` heads and modern R15 `MeshPart` heads with calibrated scale, orbit radius, and depth ordering.
 - **Live Preview, Preload & Video-Style Scrubber:** Real-time top status strip (`Rig` · `JSON` · `Body`), automatic `Decal` preloading with progress bar, frame-by-frame stepping (`-1F` / `+1F`), unlimited JSON length (chunked storage), and one-click **`↺ Reset Rig & Face`**.
 - **Unified Cutscene Packs (`ReplicatedStorage.RBXCutscenes`):** Bundles Body `KeyframeSequence`, Blender `FaceData`, preloaded `FaceAssets`, and a ready-to-use `Play` module into a single folder — works immediately in Studio Playtest (`F5`) even before publishing the body animation.
@@ -169,8 +189,8 @@ FP.ResetFace(characterRig)
 </p>
 
 ### 1. Download & Install ([GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) · [Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta))
-- **Blender (`4.2+` / `5.x`):** Download `kanir_rbx_face_animator_v3.18.2.zip` from [GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) → in Blender open **Edit → Preferences → Get Extensions → ▾ (top right) → Install from Disk...** *(bundled community face packs are included inside `pack/`!)*.
-- **Roblox Studio (1-Click — Recommended):** Install directly from the **[Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta)** *(or manually download `KanirRBXFaceStudio_v5.14.rbxmx` from Releases into `%LOCALAPPDATA%\Roblox\Plugins\` and reopen Studio)*.
+- **Blender (`4.2+` / `5.x`):** Download the latest `kanir_rbx_face_animator_*.zip` from [GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) → in Blender open **Edit → Preferences → Get Extensions → ▾ (top right) → Install from Disk...** *(bundled community face packs are included inside `pack/`!)*.
+- **Roblox Studio (1-Click — Recommended):** Install directly from the **[Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta)** *(or manually download `KanirRBXFaceStudio.rbxmx` into `%LOCALAPPDATA%\Roblox\Plugins\` and reopen Studio)*.
 
 ### 2. Animate & Export
 1. **Blender:** Select your R6 or R15 Rig → open **Kanır Face** (`N` panel) → choose **Hybrid** (or Full / Split / Pupil Eye) → animate expressions & control bones → click **Copy for Studio**.

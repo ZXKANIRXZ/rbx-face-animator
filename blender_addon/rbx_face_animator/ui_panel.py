@@ -124,8 +124,45 @@ def _draw_collapsible_box(layout, scene, prop_name, title, icon='NONE'):
     return box, is_open
 
 
+def _draw_png_bridge_box(layout, tr):
+    """Draw the Studio PNG Exporter Bridge control & live console (works with or without a rig)."""
+    br_box = layout.box()
+    br_box.label(text=tr("bridge_sec_title"), icon='URL')
+    br_row = br_box.row(align=True)
+    br_row.scale_y = 1.25
+    running = operators.is_png_bridge_running()
+    br_row.operator(
+        "rbxfa.toggle_png_bridge",
+        text=tr("bridge_stop_btn") if running else tr("bridge_start_btn"),
+        icon='PAUSE' if running else 'PLAY',
+        depress=running,
+    )
+    log_lines = operators.get_bridge_log_lines(limit=12)
+    if running or log_lines:
+        log_box = br_box.box()
+        lh = log_box.row(align=True)
+        lh.label(text="Bridge Console", icon='CONSOLE')
+        lh.operator("rbxfa.clear_bridge_log", text="", icon='TRASH')
+        lcol = log_box.column(align=True)
+        if not log_lines:
+            lcol.label(text="Waiting for Studio export...", icon='INFO')
+        else:
+            for raw_line in log_lines:
+                clean = raw_line.strip()
+                if not clean or set(clean) <= {"="}:
+                    continue
+                ic = 'NONE'
+                if "OK:" in clean or "Completed:" in clean:
+                    ic = 'CHECKMARK'
+                elif "ERROR" in clean or "429" in clean or "warning" in clean.lower():
+                    ic = 'ERROR'
+                elif "Export Started" in clean or "Status:" in clean or "[Bridge]" in clean:
+                    ic = 'INFO'
+                lcol.label(text=clean, icon=ic)
+
+
 class RBXFA_PT_MainPanel(bpy.types.Panel):
-    bl_label = "Kanır RBX Face Animator v3.18.2"
+    bl_label = "Kanır RBX Face Animator v3.18.4"
     bl_idname = "RBXFA_PT_main_panel"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -161,6 +198,7 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
             p_row = f_box.row(align=True)
             p_row.operator("rbxfa.pick_library_folder", text=tr("pick_lib_folder"), icon='FILEBROWSER')
             p_row.operator("rbxfa.reset_library_folder", text="", icon='LOOP_BACK')
+            _draw_png_bridge_box(layout, tr)
             return
 
         is_setup = bool(head.get("rbx_face_setup", False))
@@ -279,6 +317,8 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
                 r_fix = lib_box.row(align=True)
                 r_fix.operator("rbxfa.auto_fix_duplicated_rig", text=tr("fix_dup_rig"), icon='MOD_DATA_TRANSFER')
                 r_fix.operator("rbxfa.save_original_face", text=tr("save_orig"), icon='EXPORT')
+            else:
+                _draw_png_bridge_box(layout, tr)
             return
 
         # =====================================================================
@@ -480,39 +520,7 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
             r2b.scale_y = 1.2
             r2b.operator("rbxfa.export_keyframes_json", text=tr("save_json"), icon='TEXT')
 
-            br_box = layout.box()
-            br_box.label(text=tr("bridge_sec_title"), icon='URL')
-            br_row = br_box.row(align=True)
-            br_row.scale_y = 1.25
-            running = operators.is_png_bridge_running()
-            br_row.operator(
-                "rbxfa.toggle_png_bridge",
-                text=tr("bridge_stop_btn") if running else tr("bridge_start_btn"),
-                icon='PAUSE' if running else 'PLAY',
-                depress=running,
-            )
-            log_lines = operators.get_bridge_log_lines(limit=12)
-            if running or log_lines:
-                log_box = br_box.box()
-                lh = log_box.row(align=True)
-                lh.label(text="Bridge Console", icon='CONSOLE')
-                lh.operator("rbxfa.clear_bridge_log", text="", icon='TRASH')
-                lcol = log_box.column(align=True)
-                if not log_lines:
-                    lcol.label(text="Waiting for Studio export...", icon='INFO')
-                else:
-                    for raw_line in log_lines:
-                        clean = raw_line.strip()
-                        if not clean or set(clean) <= {"="}:
-                            continue
-                        ic = 'NONE'
-                        if "OK:" in clean or "Completed:" in clean:
-                            ic = 'CHECKMARK'
-                        elif "ERROR" in clean or "429" in clean or "warning" in clean.lower():
-                            ic = 'ERROR'
-                        elif "Export Started" in clean or "Status:" in clean or "[Bridge]" in clean:
-                            ic = 'INFO'
-                        lcol.label(text=clean, icon=ic)
+            _draw_png_bridge_box(layout, tr)
             return
 
         # =====================================================================

@@ -3,7 +3,7 @@ import bpy
 STRINGS = {
     "TR": {
         "no_char": "Karakter seçili değil",
-        "no_char_hint": "R6 Armature, FaceRig veya Head seç.",
+        "no_char_hint": "R6/R15 Armature, FaceRig veya Head seç.",
         "head": "Kafa",
         "dopesheet": "Dope Sheet",
         "mode": "Mod",
@@ -280,7 +280,7 @@ STRINGS = {
     },
     "EN": {
         "no_char": "No character selected",
-        "no_char_hint": "Select R6 Armature, FaceRig, or Head.",
+        "no_char_hint": "Select R6/R15 Armature, FaceRig, or Head.",
         "head": "Head",
         "dopesheet": "Dope Sheet",
         "mode": "Mode",

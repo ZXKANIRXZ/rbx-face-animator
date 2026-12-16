@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Kanır RBX Face Animator",
     "author": "Kanır (ZXKANIRXZ)",
-    "version": (3, 18, 2),
+    "version": (3, 18, 4),
     "blender": (4, 2, 0),
     "location": "View3D > N-Panel > Kanır Face",
     "description": "360° seam-free 2D face animator for Roblox rigs with Eye/Pupil/Mouth/Extra Control Rigs, Presets & Catalogs",

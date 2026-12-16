@@ -378,8 +378,8 @@ def _warp_rgba_layer(src, size, dx_norm=0.0, dy_norm=0.0, sx=1.0, sy=1.0, rot_z=
     if src is None:
         return None
     h, w = src.shape[0], src.shape[1]
-    sx = max(0.15, float(sx))
-    sy = max(0.15, float(sy))
+    sx = max(0.15, abs(float(sx)))
+    sy = max(0.15, abs(float(sy)))
     # Destination pixel grid in [-0.5, 0.5] centered space (Blender image Y=0 is bottom)
     lin = (np.arange(size, dtype=np.float32) + 0.5) / float(size) - 0.5
     gx, gy = np.meshgrid(lin, lin)
@@ -422,8 +422,8 @@ def _bone_norm_tf(bones, bone_names, head_scale):
         lx += -float(loc[0]) / plane_span
         ly += float(loc[1]) / plane_span
         rot += float(r[2])
-        sx *= max(0.15, float(sc[0]))
-        sy *= max(0.15, float(sc[1]))
+        sx *= max(0.15, abs(float(sc[0])))
+        sy *= max(0.15, abs(float(sc[1])))
     # Clamp extreme offsets so eyes & mouth stay framed cleanly inside the thumbnail
     lx = max(-0.35, min(0.35, lx))
     ly = max(-0.35, min(0.35, ly))

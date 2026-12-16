@@ -2420,7 +2420,7 @@ def build_export_payload_json(context, head, owner, compact=False):
                 return 0.0, 0.0, 0.0, 1.0, 1.0
             if not use_lookat_eval:
                 rz = float(epb.rotation_euler.z) if epb.rotation_mode != 'QUATERNION' else float(epb.rotation_quaternion.to_euler('XYZ').z)
-                return float(epb.location.x), float(epb.location.y), rz, float(epb.scale.x), float(epb.scale.y)
+                return float(epb.location.x), float(epb.location.y), rz, abs(float(epb.scale.x)), abs(float(epb.scale.y))
             # Compute evaluated local pose transform (includes DAMPED_TRACK + TRANSFORM constraint output!)
             if epb.parent is not None:
                 rest_rel = epb.parent.bone.matrix_local.inverted() @ epb.bone.matrix_local
@@ -2429,7 +2429,7 @@ def build_export_payload_json(context, head, owner, compact=False):
             else:
                 local_mat = epb.bone.matrix_local.inverted() @ epb.matrix
             loc, rot_q, scl = local_mat.decompose()
-            return float(loc.x), float(loc.y), float(rot_q.to_euler('XYZ').z), float(scl.x), float(scl.y)
+            return float(loc.x), float(loc.y), float(rot_q.to_euler('XYZ').z), abs(float(scl.x)), abs(float(scl.y))
 
         out = []
         prev_frame = scene.frame_current
@@ -2454,8 +2454,8 @@ def build_export_payload_json(context, head, owner, compact=False):
                     nx = max(-lim_x, min(lim_x, nx))
                     ny = max(-lim_y, min(lim_y, ny))
                 tick = max(0, f - frame_start)
-                sx_val = round(max(0.15, sx_b), 4) if inc_scale else 1.0
-                sy_val = round(max(0.15, sy_b), 4) if inc_scale else 1.0
+                sx_val = round(max(0.15, abs(sx_b)), 4) if inc_scale else 1.0
+                sy_val = round(max(0.15, abs(sy_b)), 4) if inc_scale else 1.0
                 rec = {
                     "frame": f,
                     "tick": tick,
