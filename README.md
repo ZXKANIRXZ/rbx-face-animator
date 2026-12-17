@@ -14,6 +14,8 @@
   <a href="https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta"><strong>Roblox Creator Store (1-Click Studio Plugin)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest"><strong>Download Blender Add-on (.zip)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#visual-button-guide--tutorial-9-slides"><strong>Visual Button Guide (PDF)</strong></a>
 </p>
 
 > [!WARNING]
@@ -198,6 +200,85 @@ FP.ResetFace(characterRig)
    - **Card 1:** Select your Rig → choose **`⚙ Motor6D`** (or `✨ Clean Decal`) → **Setup Face System on Rig**.
    - **Card 2:** Paste JSON (`Ctrl+V`) → **▶ Face Preview**.
    - **Card 3:** Bind your body `KeyframeSequence` → **▶ Preview Both (Body+Face)** → **🎬 Create Cutscene Pack** *(or inject into Eclipse Animator)*.
+
+---
+
+## Visual Button Guide & Tutorial (9 Slides)
+
+Every tab, mode picker, and button in both the **Blender Add-on (`v3.18.4`)** and the **Roblox Studio Plugin (`v5.15`)**, explained on 9 annotated slides.
+
+> **[Open Full-Size Web Guide (`docs/GUIDE.md`)](docs/GUIDE.md)** &nbsp;·&nbsp; **[View / Download PDF (9 Slides · 1.6 MB)](docs/Kanir_RBX_Face_Visual_Guide.pdf)**
+
+Click any slide below to view it full-size:
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <a href="docs/GUIDE.md#01-blender-rig--setup"><img src="docs/media/guide/slide_01_blender_rig_setup.png" alt="Slide 01 — Blender Rig & Setup" /></a><br />
+      <sub><strong>01.</strong> <a href="docs/GUIDE.md#01-blender-rig--setup">Blender: Rig &amp; Setup</a></sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/GUIDE.md#02-face-pickers-by-mode"><img src="docs/media/guide/slide_02_blender_modes.png" alt="Slide 02 — Face Pickers by Mode" /></a><br />
+      <sub><strong>02.</strong> <a href="docs/GUIDE.md#02-face-pickers-by-mode">Face Pickers by Mode</a></sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/GUIDE.md#03-face-gallery-popup"><img src="docs/media/guide/slide_03_blender_gallery.png" alt="Slide 03 — Face Gallery Popup" /></a><br />
+      <sub><strong>03.</strong> <a href="docs/GUIDE.md#03-face-gallery-popup">Face Gallery Popup</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="docs/GUIDE.md#04-control-rig-presets-bounds--3d-look-at"><img src="docs/media/guide/slide_04_blender_rig_lookat.png" alt="Slide 04 — Control Rig & 3D Look-At" /></a><br />
+      <sub><strong>04.</strong> <a href="docs/GUIDE.md#04-control-rig-presets-bounds--3d-look-at">Control Rig &amp; 3D Look-At</a></sub>
+    </td>
+    <td align="center">
+      <a href="docs/GUIDE.md#05-auto-blink--idle-face-loop"><img src="docs/media/guide/slide_05_blender_blink_idle.png" alt="Slide 05 — Auto-Blink & Idle Loop" /></a><br />
+      <sub><strong>05.</strong> <a href="docs/GUIDE.md#05-auto-blink--idle-face-loop">Auto-Blink &amp; Idle Loop</a></sub>
+    </td>
+    <td align="center">
+      <a href="docs/GUIDE.md#06-blender-export--png-bridge"><img src="docs/media/guide/slide_06_blender_export.png" alt="Slide 06 — Blender Export & PNG Bridge" /></a><br />
+      <sub><strong>06.</strong> <a href="docs/GUIDE.md#06-blender-export--png-bridge">Blender: Export &amp; PNG Bridge</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="docs/GUIDE.md#07-roblox-studio-rig-setup--face-preview"><img src="docs/media/guide/slide_07_studio_setup_preview.png" alt="Slide 07 — Studio Setup & Preview" /></a><br />
+      <sub><strong>07.</strong> <a href="docs/GUIDE.md#07-roblox-studio-rig-setup--face-preview">Studio: Setup &amp; Preview</a></sub>
+    </td>
+    <td align="center">
+      <a href="docs/GUIDE.md#08-roblox-studio-cutscene-packs--eclipse"><img src="docs/media/guide/slide_08_studio_cutscene_eclipse.png" alt="Slide 08 — Studio Cutscene Packs & Eclipse" /></a><br />
+      <sub><strong>08.</strong> <a href="docs/GUIDE.md#08-roblox-studio-cutscene-packs--eclipse">Studio: Cutscenes &amp; Eclipse</a></sub>
+    </td>
+    <td align="center">
+      <a href="docs/GUIDE.md#09-roblox-studio-png-exporter"><img src="docs/media/guide/slide_09_studio_png_export.png" alt="Slide 09 — Studio PNG Exporter" /></a><br />
+      <sub><strong>09.</strong> <a href="docs/GUIDE.md#09-roblox-studio-png-exporter">Studio: PNG Exporter (Tab 2)</a></sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>Or expand all 9 slides full-width here</strong></summary>
+
+1. **Blender Tab 1 — Rig & Setup**  
+   ![Rig & Setup](docs/media/guide/slide_01_blender_rig_setup.png)
+2. **Face Pickers by Mode (`Full` · `Split` · `Pupil Eye`)**  
+   ![Modes](docs/media/guide/slide_02_blender_modes.png)
+3. **Face Gallery Popup (Folder Tree & PNG Picker)**  
+   ![Face Gallery](docs/media/guide/slide_03_blender_gallery.png)
+4. **Control Rig, Presets, Bounds & 3D Look-At**  
+   ![Control Rig & Look-At](docs/media/guide/slide_04_blender_rig_lookat.png)
+5. **Auto-Blink & Idle Face Loop**  
+   ![Auto-Blink & Idle Loop](docs/media/guide/slide_05_blender_blink_idle.png)
+6. **Blender Export & PNG Bridge**  
+   ![Export](docs/media/guide/slide_06_blender_export.png)
+7. **Roblox Studio — Rig Setup & Face Preview (Cards 1 & 2)**  
+   ![Studio Setup & Preview](docs/media/guide/slide_07_studio_setup_preview.png)
+8. **Roblox Studio — Cutscene Packs & Eclipse (Card 3)**  
+   ![Studio Cutscene & Eclipse](docs/media/guide/slide_08_studio_cutscene_eclipse.png)
+9. **Roblox Studio — Facepack PNG Exporter (Tab 2)**  
+   ![Studio PNG Export](docs/media/guide/slide_09_studio_png_export.png)
+
+</details>
 
 ---
 
