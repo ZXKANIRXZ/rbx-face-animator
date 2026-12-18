@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Blender Add-on <code>v3.18.4</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
-  <strong>Roblox Studio Plugin <code>v5.15</code></strong> &nbsp;·&nbsp;
+  <strong>Roblox Studio Plugin <code>v5.16</code></strong> &nbsp;·&nbsp;
   <strong>Runtime <code>RBXFacePlayer v4.13</code></strong>
 </p>
 
@@ -58,6 +58,13 @@ Left: **Blender Viewport** · Right: **Roblox Studio** *(real-time playback, zer
   <sub><a href="docs/media/compare/compare_split_eyes_mouth.mp4">Download HD MP4 (1440×720 · 30fps)</a></sub>
 </p>
 
+### Pupil Eye Mode (`PUPIL_EYE`)
+<p align="center">
+  <img src="docs/media/compare/compare_pupil_eye.webp" width="100%" alt="Blender vs Roblox Studio 1:1 Comparison — Pupil Eye Mode" />
+  <br />
+  <sub><a href="docs/media/compare/compare_pupil_eye.mp4">Download HD MP4 (1440×720 · 30fps)</a></sub>
+</p>
+
 ---
 
 <p align="center">
@@ -75,7 +82,7 @@ Left: **Blender Viewport** · Right: **Roblox Studio** *(real-time playback, zer
 
 ![Blender Face Rig Preview](docs/images/blender_face_rig.png)
 
-### Roblox Studio Plugin (`v5.15` · `KanirRBXFaceStudio.rbxmx` · `RBXFacePlayer v4.13`)
+### Roblox Studio Plugin (`v5.16` · `KanirRBXFaceStudio.rbxmx` · `RBXFacePlayer v4.13`)
 - **1:1 Blender ↔ Studio Parity (R6 & R15):** Supports both classic `SpecialMesh` heads and modern R15 `MeshPart` heads with calibrated scale, orbit radius, and depth ordering.
 - **Live Preview, Preload & Video-Style Scrubber:** Real-time top status strip (`Rig` · `JSON` · `Body`), automatic `Decal` preloading with progress bar, frame-by-frame stepping (`-1F` / `+1F`), unlimited JSON length (chunked storage), and one-click **`↺ Reset Rig & Face`**.
 - **Unified Cutscene Packs (`ReplicatedStorage.RBXCutscenes`):** Bundles Body `KeyframeSequence`, Blender `FaceData`, preloaded `FaceAssets`, and a ready-to-use `Play` module into a single folder — works immediately in Studio Playtest (`F5`) even before publishing the body animation.
@@ -205,7 +212,7 @@ FP.ResetFace(characterRig)
 
 ## Visual Button Guide & Tutorial (9 Slides)
 
-Every tab, mode picker, and button in both the **Blender Add-on (`v3.18.4`)** and the **Roblox Studio Plugin (`v5.15`)**, explained on 9 annotated slides.
+Every tab, mode picker, and button in both the **Blender Add-on (`v3.18.4`)** and the **Roblox Studio Plugin (`v5.16`)**, explained on 9 annotated slides.
 
 > **[Open Full-Size Web Guide (`docs/GUIDE.md`)](docs/GUIDE.md)** &nbsp;·&nbsp; **[View / Download PDF (9 Slides · 1.6 MB)](docs/Kanir_RBX_Face_Visual_Guide.pdf)**
 

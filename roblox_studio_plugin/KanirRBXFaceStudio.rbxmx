@@ -11,10 +11,10 @@
 			<string name="Name">KanirRBXFaceStudio</string>
 			<token name="RunContext">0</token>
 			<string name="ScriptGuid">{9A8E4B21-6C5D-4F3A-B1E2-8D9F0A1B2C3D}</string>
-			<ProtectedString name="Source"><![CDATA[-- Kanır RBX Face Importer — All-in-One Roblox Studio Plugin (v5.15)
--- Tab 1 (Main): Clean Head Decal OR Motor6D Rig Setup, Video-Style Timeline Scrubber, Unlimited JSON File Import, Moon-Free Combined Preview & Unified Cutscene Pack, Eclipse Animator + Moon Animator 2 Export
+			<ProtectedString name="Source"><![CDATA[-- Kanır RBX Face Importer — All-in-One Roblox Studio Plugin (v5.16)
+-- Tab 1 (Main): Clean Head Decal OR Motor6D Rig Setup, Video-Style Timeline Scrubber, Unlimited JSON File Import, Combined Preview & Unified Cutscene Pack, Eclipse Animator Export
 -- Tab 2 (Side): Facepack Decal -> Transparent PNG (name_id.png) Exporter
--- Moon Animator 2 save workflow inspired by mr-xen0
+-- Clean head decal workflow inspired by mr-xen0
 -- Languages: TR / EN
 
 local Selection = game:GetService("Selection")
@@ -1638,7 +1638,7 @@ local LANG = {
 		tab_export = "PNG Export",
 		sec_setup = "1 · RIG KURULUMU",
 		sec_json = "2 · BLENDER JSON & YÜZ ÖNİZLEME",
-		sec_merge = "3 · GÖVDE + YÜZ ÖNİZLE & CUTSCENE (MOON GEREKMEZ)",
+		sec_merge = "3 · GÖVDE + YÜZ ÖNİZLE & CUTSCENE",
 		sec_eclipse = "ECLIPSE ANIMATOR (GÖVDE + YÜZ)",
 		sec_moon = "MOON ANIMATOR 2 (⚠ DEVRE DIŞI / DENENMEDİ)",
 		sec_export = "GELİŞMİŞ · DİĞER DIŞA AKTARIMLAR",
@@ -1695,9 +1695,9 @@ local LANG = {
 		ok_moon_inject = "Moon'a aktarıldı: %s (%d kanal, %d kare) · Moon'da dosyayı tekrar aç!",
 		ok_moon_bake = "Cutscene Paketi hazır: ReplicatedStorage.RBXCutscenes.%s (%d yüz karesi%s)",
 		err_moon_none = "Önce Moon Animator 2'de 'Rig Animation' tikini kaldır → 'New Moon 2 File' → File > Save yap!",
-		err_moon_no_face = "Kaydedilecek yüz verisi yok! JSON yapıştır veya Moon Save seç.",
-		ok_setup_clean = "Kuruldu (Temiz Kafa Decal): %s · Moon Animator 2 & Cutscene hazır!",
-		ok_setup_motor = "Kuruldu (Hareketli Motor6D): %s · Moon / Eclipse / rbxmonkey hazır!",
+		err_moon_no_face = "Kaydedilecek yüz verisi yok! Önce Blender JSON yapıştır veya .json yükle.",
+		ok_setup_clean = "Kuruldu (Temiz Kafa Decal): %s · Cutscene hazır!",
+		ok_setup_motor = "Kuruldu (Hareketli Motor6D): %s · Eclipse / rbxmonkey / Cutscene hazır!",
 		json_ph = "Blender'dan 'Studio'ya Kopyala' yap, buraya Ctrl+V ile yapıştır...",
 		btn_play = "▶  Yüz Önizle",
 		btn_stop = "⏹  Durdur",
@@ -1713,7 +1713,7 @@ local LANG = {
 		ready = "Hazır — Rig veya rbxmonkey KeyframeSequence seç.",
 		err_no_head = "Seçili objede 'Head' bulunamadı! R6/R15 Rig'i seç.",
 		err_no_kfs = "Explorer'da bir KeyframeSequence seç (veya Rig.AnimSaves içinde olmalı)!",
-		ok_setup = "Kuruldu: %s (Motor6D + Decal · Moon/Eclipse/rbxmonkey hazır)",
+		ok_setup = "Kuruldu: %s (Motor6D + Decal · Eclipse/rbxmonkey hazır)",
 		ok_bound_kfs = "Bağlandı: %s (%d kare) — Şimdi Birlikte Önizle veya Birleştir!",
 		stopped = "Önizleme durduruldu, rig başlangıç pozisyonuna döndü.",
 		err_json = "Geçerli Blender JSON verisi yapıştır (veya RBXFaceAnims'te kayıtlı anim olsun)!",
@@ -1728,7 +1728,7 @@ local LANG = {
 		json_loaded_file = "JSON yüklendi: %s (%.1f KB · %.2fs · %d kare)",
 		scrub_paused = "Duraklatıldı · %.2fs / %.2fs (Kare %d)",
 		saved_mod = "Kaydedildi: ReplicatedStorage.RBXFaceAnims.%s",
-		saved_kfs = "KeyframeSequence hazır (%d kare): %s (Moon/Eclipse/rbxmonkey!)",
+		saved_kfs = "KeyframeSequence hazır (%d kare): %s (Eclipse/rbxmonkey!)",
 		merged_kfs = "Birleştirildi (%d kare): %s (Gövde + Yüz Motor6D + Decal Marker!)",
 		made_script = "Hazır Cutscene Scripti oluşturuldu: %s",
 		sec_png = "FACEPACK PNG EXPORT (YAN ÖZELLİK)",
@@ -1739,12 +1739,12 @@ local LANG = {
 		exp_none = "Explorer'da hiçbir şey seçili değil!",
 		exp_found = "Bulundu: %d adet Decal!",
 		exp_ok = "Başarılı! %s",
-		exp_nobridge = "Bridge kapalı! Blender > Export > '🚀 PNG Bridge Başlat' veya START_EXPORTER.bat çalıştır.",
+		exp_nobridge = "Bridge kapalı! Blender > Kanır Face > Export > '🚀 PNG Bridge Başlat' butonuna bas.",
 		bridge_online = "✓ Bridge: Bağlı (127.0.0.1:28765)",
 		bridge_offline = "● Bridge: Kapalı — Blender'dan 'PNG Bridge Başlat'a bas",
 		bridge_checking = "◐ Bridge kontrol ediliyor...",
 		btn_bridge_check = "🔄 Kontrol",
-		bridge_guide = "İpucu: Blender > RBX Face > Dışa Aktar > '🚀 PNG Bridge Başlat' ile tek tık açabilirsin (veya START_EXPORTER.bat).",
+		bridge_guide = "İpucu: Blender > Kanır Face > Dışa Aktar > '🚀 PNG Bridge Başlat' ile tek tık açabilirsin.",
 		keep_sub_off = "☐ Alt Klasörleri Koru: KAPALI (Direkt seçilen klasöre indirir)",
 		keep_sub_on = "☑ Alt Klasörleri Koru: AÇIK (Facepack alt klasörlerini korur)",
 	},
@@ -1753,7 +1753,7 @@ local LANG = {
 		tab_export = "PNG Export",
 		sec_setup = "1 · RIG SETUP",
 		sec_json = "2 · BLENDER JSON & FACE PREVIEW",
-		sec_merge = "3 · BODY + FACE PREVIEW & CUTSCENE (NO MOON NEEDED)",
+		sec_merge = "3 · BODY + FACE PREVIEW & CUTSCENE",
 		sec_eclipse = "ECLIPSE ANIMATOR (BODY + FACE)",
 		sec_moon = "MOON ANIMATOR 2 (⚠ DEPRECATED / UNTESTED)",
 		sec_export = "ADVANCED · EXTRA EXPORTS",
@@ -1810,9 +1810,9 @@ local LANG = {
 		ok_moon_inject = "Exported to Moon: %s (%d ch, %d keys) · Re-open file in Moon!",
 		ok_moon_bake = "Cutscene Pack ready: ReplicatedStorage.RBXCutscenes.%s (%d face keys%s)",
 		err_moon_none = "First uncheck 'Rig Animation' in Moon → 'New Moon 2 File' → File > Save!",
-		err_moon_no_face = "No face data found! Paste Blender JSON or select a Moon Save.",
-		ok_setup_clean = "Ready (Clean Head Decal): %s · Moon Animator 2 & Cutscene ready!",
-		ok_setup_motor = "Ready (Animated Motor6D): %s · Moon / Eclipse / rbxmonkey ready!",
+		err_moon_no_face = "No face data found! Paste Blender JSON or load a .json file first.",
+		ok_setup_clean = "Ready (Clean Head Decal): %s · Cutscene ready!",
+		ok_setup_motor = "Ready (Animated Motor6D): %s · Eclipse / rbxmonkey / Cutscene ready!",
 		json_ph = "Click 'Copy for Studio' in Blender, then paste (Ctrl+V) here...",
 		btn_play = "▶  Face Preview",
 		btn_stop = "⏹  Stop",
@@ -1828,7 +1828,7 @@ local LANG = {
 		ready = "Ready — Select a Rig or rbxmonkey KeyframeSequence.",
 		err_no_head = "No 'Head' found in selection! Select an R6/R15 Rig.",
 		err_no_kfs = "Select a KeyframeSequence in Explorer (or have one in Rig.AnimSaves)!",
-		ok_setup = "Ready: %s (Motor6D + Decal · Moon/Eclipse/rbxmonkey)",
+		ok_setup = "Ready: %s (Motor6D + Decal · Eclipse/rbxmonkey)",
 		ok_bound_kfs = "Bound: %s (%d frames) — Ready for Combined Preview or Merge!",
 		stopped = "Preview stopped, rig restored to rest pose.",
 		err_json = "Paste valid Blender JSON (or save one in RBXFaceAnims)!",
@@ -1843,7 +1843,7 @@ local LANG = {
 		json_loaded_file = "Loaded JSON: %s (%.1f KB · %.2fs · %d frames)",
 		scrub_paused = "Paused · %.2fs / %.2fs (Frame %d)",
 		saved_mod = "Saved: ReplicatedStorage.RBXFaceAnims.%s",
-		saved_kfs = "KeyframeSequence ready (%d frames): %s (Moon/Eclipse/rbxmonkey!)",
+		saved_kfs = "KeyframeSequence ready (%d frames): %s (Eclipse/rbxmonkey!)",
 		merged_kfs = "Merged (%d frames): %s (Body + Face Motor6D + Decal Markers!)",
 		made_script = "Cutscene Script created: %s",
 		sec_png = "FACEPACK PNG EXPORTER (SIDE TOOL)",
@@ -1854,12 +1854,12 @@ local LANG = {
 		exp_none = "Nothing selected in Explorer!",
 		exp_found = "Found: %d Decals!",
 		exp_ok = "Success! %s",
-		exp_nobridge = "Bridge offline! Click '🚀 Start PNG Bridge' in Blender > Export (or run START_EXPORTER.bat).",
+		exp_nobridge = "Bridge offline! Click '🚀 Start PNG Bridge' in Blender > Kanır Face > Export.",
 		bridge_online = "✓ Bridge: Online (127.0.0.1:28765)",
 		bridge_offline = "● Bridge: Offline — Click 'Start PNG Bridge' in Blender",
 		bridge_checking = "◐ Checking Bridge...",
 		btn_bridge_check = "🔄 Check",
-		bridge_guide = "Tip: Start with 1 click in Blender > RBX Face > Export > '🚀 Start PNG Bridge' (or run START_EXPORTER.bat).",
+		bridge_guide = "Tip: Start with 1 click in Blender > Kanır Face > Export > '🚀 Start PNG Bridge'.",
 		keep_sub_off = "☐ Keep Subfolders: OFF (Exports directly into chosen folder)",
 		keep_sub_on = "☑ Keep Subfolders: ON (Preserves Facepack subfolder structure)",
 	},
@@ -1944,7 +1944,7 @@ local widgetInfo = DockWidgetPluginGuiInfo.new(
 	Enum.InitialDockState.Float, false, false, 425, 620, 340, 440
 )
 local widget = plugin:CreateDockWidgetPluginGui("RBXFaceStudioWidget", widgetInfo)
-widget.Title = "Kanır RBX Face Importer v5.15"
+widget.Title = "Kanır RBX Face Importer v5.16"
 
 local root = Instance.new("Frame")
 root.Size = UDim2.fromScale(1, 1)
@@ -1991,7 +1991,7 @@ verBadge.Size = UDim2.fromOffset(36, 16)
 verBadge.Position = UDim2.fromOffset(82, 9)
 verBadge.BackgroundColor3 = Color3.fromRGB(28, 29, 36)
 verBadge.TextColor3 = Color3.fromRGB(220, 224, 236)
-verBadge.Text = "v5.15"
+verBadge.Text = "v5.16"
 verBadge.Font = Enum.Font.GothamBold
 verBadge.TextSize = 9
 verBadge.Parent = header
@@ -5763,7 +5763,7 @@ moonBakeBtn.MouseButton1Click:Connect(function()
 
 	-- 1) FaceData ModuleScript (auto-chunks >170 KB animations so unlimited length works!)
 	local encoded = HttpService:JSONEncode(payload)
-	writeFaceDataModule(pack, "FaceData", encoded, "-- RBX Face Studio v5.15 — FaceData (" .. sourceNote .. ")")
+	writeFaceDataModule(pack, "FaceData", encoded, "-- RBX Face Studio v5.16 — FaceData (" .. sourceNote .. ")")
 
 	-- 1b) FaceAssets Decal Cache Folder (auto-replicated & preloaded as real Decal instances for instant zero-lag swaps!)
 	ensureFaceAssetsFolder(pack, "FaceAssets", payload)
@@ -5806,7 +5806,7 @@ moonBakeBtn.MouseButton1Click:Connect(function()
 	-- 4) Play ModuleScript (1-line API for Human & AI Scripters — auto-preloads Decal instances from FaceAssets!)
 	local playMod = Instance.new("ModuleScript")
 	playMod.Name = "Play"
-	playMod.Source = [[-- RBX Face Studio v5.15 — Unified Cutscene Pack Player
+	playMod.Source = [[-- RBX Face Studio v5.16 — Unified Cutscene Pack Player
 -- === USAGE (1 LINE) ===
 --   local Cutscene = require(game.ReplicatedStorage.RBXCutscenes.]] .. packName .. [[.Play)
 --   local handle = Cutscene.Start(characterRig, false) -- true = looped
@@ -6659,7 +6659,7 @@ saveModBtn.MouseButton1Click:Connect(function()
 		folder,
 		"FaceAnim_" .. tostring(os.time()),
 		rawJson,
-		"-- RBX Face Studio v5.15 Data Module\n--   local RBXFacePlayer = require(game.ReplicatedStorage.RBXFacePlayer)\n--   local faceData = require(script)\n--   local cs = RBXFacePlayer.PlayCutscene(character, \"rbxassetid://YOUR_BODY_ANIM_ID\", faceData, false)"
+		"-- RBX Face Studio v5.16 Data Module\n--   local RBXFacePlayer = require(game.ReplicatedStorage.RBXFacePlayer)\n--   local faceData = require(script)\n--   local cs = RBXFacePlayer.PlayCutscene(character, \"rbxassetid://YOUR_BODY_ANIM_ID\", faceData, false)"
 	)
 	Selection:Set({mod})
 	setStatus(string.format(L("saved_mod"), mod.Name), C.purple)
@@ -6980,7 +6980,7 @@ makeScriptBtn.MouseButton1Click:Connect(function()
 	local sc = Instance.new("Script")
 	sc.Name = "RBXFaceCutsceneExample"
 	sc.Disabled = true
-	sc.Source = [[-- RBX Face Studio v5.15 — Cutscene / Synchronized Playback Example
+	sc.Source = [[-- RBX Face Studio v5.16 — Cutscene / Synchronized Playback Example
 -- 1) Publish your merged KeyframeSequence (AnimSaves/<Name>_WithFace) to Roblox and copy its Animation ID.
 -- 2) Paste the Animation ID below and set Enabled = true (or call PlayCutscene from your own LocalScript/Script).
 
