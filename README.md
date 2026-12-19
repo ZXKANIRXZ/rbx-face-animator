@@ -5,7 +5,7 @@
 <h1 align="center">Kanır RBX Face Animator &amp; Kanır RBX Face Importer</h1>
 
 <p align="center">
-  <strong>Blender Add-on <code>v3.18.4</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
+  <strong>Blender Add-on <code>v3.18.5</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
   <strong>Roblox Studio Plugin <code>v5.16</code></strong> &nbsp;·&nbsp;
   <strong>Runtime <code>RBXFacePlayer v4.13</code></strong>
 </p>
@@ -71,8 +71,9 @@ Left: **Blender Viewport** · Right: **Roblox Studio** *(real-time playback, zer
   <img src="docs/media/banners/features.webp" width="100%" alt="Features" />
 </p>
 
-### Blender Add-on (`v3.18.4` · `kanir_rbx_face_animator`)
+### Blender Add-on (`v3.18.5` · `kanir_rbx_face_animator`)
 - **Non-Destructive R6 & R15 Rigging:** Never touches your body Armature keyframes; auto-detects `FRONT` orientation and works cleanly alongside `rbxmonkey` / Roblox Blender rigs.
+- **Graph Editor Curve & Constraint-Accurate Export:** Automatically bakes non-linear Graph Editor curves (**Bezier / Ease, Bounce, Elastic, Back, Constant/Stepped**, and active **F-Curve modifiers** like Noise) with smart error-bounded thinning and post-constraint limit clamping so Blender and Studio match 1:1.
 - **3D Look-At Target:** Constraint-based `RBX_LookTarget` sphere so eyes & pupils naturally track any 3D point or camera, with `CONSTANT` Influence hold, `CONSTANT` Lock/Unlock Camera, and 1:1 export to Studio.
 - **Auto-Blink (with Pupil Hide) & Idle Face Loop:** Generate natural blinks across any frame range (automatically hides pupils during blinks in Hybrid/Pupil Eye mode) or build custom-order Idle Face Loops for Eyes and Mouth.
 - **Expression Presets:** Save, load, and share versioned expression preset codes with instant frame-accurate keyframing.
@@ -212,7 +213,7 @@ FP.ResetFace(characterRig)
 
 ## Visual Button Guide & Tutorial (9 Slides)
 
-Every tab, mode picker, and button in both the **Blender Add-on (`v3.18.4`)** and the **Roblox Studio Plugin (`v5.16`)**, explained on 9 annotated slides.
+Every tab, mode picker, and button in both the **Blender Add-on (`v3.18.5`)** and the **Roblox Studio Plugin (`v5.16`)**, explained on 9 annotated slides.
 
 > **[Open Full-Size Web Guide (`docs/GUIDE.md`)](docs/GUIDE.md)** &nbsp;·&nbsp; **[View / Download PDF (9 Slides · 1.6 MB)](docs/Kanir_RBX_Face_Visual_Guide.pdf)**
 

@@ -1,7 +1,7 @@
 schema_version = "3.2.0"
 
 id = "kanir_rbx_face_animator"
-version = "3.18.4"
+version = "3.18.5"
 name = "Kanır RBX Face Animator"
 tagline = "Keyframe-driven 2D face animator for Roblox rigs (Kanır RBX Face Importer)"
 maintainer = "Kanır (ZXKANIRXZ)"

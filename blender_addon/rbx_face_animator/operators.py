@@ -1,5 +1,6 @@
 from collections import deque
 import json
+import math
 import os
 import random
 import shutil
@@ -2363,6 +2364,47 @@ def build_export_payload_json(context, head, owner, compact=False):
             })
         return out
 
+    def _thin_transform_samples(samples):
+        """Simplify densely sampled transform frames with a strict max-error bound.
+        Drops intermediate frames only when EVERY skipped frame stays within tight
+        linear tolerance of the chord between anchor and next sample — preserving
+        Bezier/Bounce/Elastic curves and 1-frame Constant snaps while keeping
+        flat/linear stretches compact."""
+        n = len(samples)
+        if n <= 2:
+            return samples
+        out = [samples[0]]
+        anchor_idx = 0
+        eps_xy = 0.0012
+        eps_rot = 0.002
+        eps_scl = 0.002
+        i = 2
+        while i < n:
+            a = samples[anchor_idx]
+            b = samples[i]
+            dt = b["time_sec"] - a["time_sec"]
+            ok = True
+            if dt > 1e-6:
+                for j in range(anchor_idx + 1, i):
+                    m = samples[j]
+                    alpha = (m["time_sec"] - a["time_sec"]) / dt
+                    if (
+                        abs((a["x"] + (b["x"] - a["x"]) * alpha) - m["x"]) > eps_xy
+                        or abs((a["y"] + (b["y"] - a["y"]) * alpha) - m["y"]) > eps_xy
+                        or abs((a["rot"] + (b["rot"] - a["rot"]) * alpha) - m["rot"]) > eps_rot
+                        or abs((a["sx"] + (b["sx"] - a["sx"]) * alpha) - m["sx"]) > eps_scl
+                        or abs((a["sy"] + (b["sy"] - a["sy"]) * alpha) - m["sy"]) > eps_scl
+                    ):
+                        ok = False
+                        break
+            if not ok:
+                out.append(samples[i - 1])
+                anchor_idx = i - 1
+            else:
+                i += 1
+        out.append(samples[-1])
+        return out
+
     def read_bone_transforms(rig_obj, bone_name, master_bone_name=None):
         if not inc_transforms or rig_obj is None:
             return []
@@ -2381,6 +2423,7 @@ def build_export_payload_json(context, head, owner, compact=False):
 
         frames = set()
         has_pre = False
+        has_baked_curves = False
         target_bones = [bone_name]
         if master_bone_name:
             target_bones.append(master_bone_name)
@@ -2392,13 +2435,52 @@ def build_export_payload_json(context, head, owner, compact=False):
             valid_paths.add(f'pose.bones["{bn}"].scale')
         if rig_obj.animation_data and rig_obj.animation_data.action:
             for fc in iter_object_fcurves(rig_obj):
-                if fc.data_path in valid_paths:
-                    for kp in fc.keyframe_points:
-                        f = int(round(kp.co.x))
-                        if f < frame_start:
-                            has_pre = True
-                        elif f <= frame_end:
-                            frames.add(f)
+                if fc.data_path not in valid_paths:
+                    continue
+                if getattr(fc, "mute", False):
+                    continue
+                kps = sorted(fc.keyframe_points, key=lambda k: k.co.x)
+                for kp in kps:
+                    f = int(round(kp.co.x))
+                    if f < frame_start:
+                        has_pre = True
+                    elif f <= frame_end:
+                        frames.add(f)
+                # Detect active F-Curve modifiers (Noise, Cycles, Stepped, etc.) or Linear Extrapolation
+                has_active_mod = any(not getattr(m, "mute", False) for m in getattr(fc, "modifiers", ()))
+                has_lin_extrap = (getattr(fc, "extrapolation", 'CONSTANT') == 'LINEAR') and len(kps) >= 2
+                if has_active_mod or has_lin_extrap:
+                    has_baked_curves = True
+                    for f in range(frame_start, frame_end + 1):
+                        frames.add(f)
+                elif len(kps) >= 2:
+                    # Bake any Graph Editor segment with non-LINEAR interpolation (Bezier, Ease, Bounce, Elastic, Back, Constant, etc.),
+                    # when Face Bounds clamping is active, or when a LINEAR ramp crosses the active RBXFA_LimitLoc wall.
+                    clamp_on = bool(getattr(owner, "rbx_face_limit_enabled", False))
+                    lim_con = None
+                    if fc.data_path.endswith(".location"):
+                        for bn_chk in target_bones:
+                            if fc.data_path == f'pose.bones["{bn_chk}"].location' and bn_chk in rig_obj.pose.bones:
+                                c_tmp = rig_obj.pose.bones[bn_chk].constraints.get("RBXFA_LimitLoc")
+                                if c_tmp is not None and not c_tmp.mute:
+                                    lim_con = c_tmp
+                                break
+                    for idx_k in range(len(kps) - 1):
+                        kp_a = kps[idx_k]
+                        kp_b = kps[idx_k + 1]
+                        hits_wall = False
+                        if lim_con is not None and fc.array_index in (0, 1):
+                            c_min = lim_con.min_x if fc.array_index == 0 else lim_con.min_y
+                            c_max = lim_con.max_x if fc.array_index == 0 else lim_con.max_y
+                            if kp_a.co.y < c_min or kp_a.co.y > c_max or kp_b.co.y < c_min or kp_b.co.y > c_max:
+                                hits_wall = True
+                        if kp_a.interpolation != 'LINEAR' or clamp_on or hits_wall:
+                            lo = max(frame_start, int(math.floor(kp_a.co.x)))
+                            hi = min(frame_end, int(math.ceil(kp_b.co.x)))
+                            if hi > lo:
+                                has_baked_curves = True
+                                for f in range(lo, hi + 1):
+                                    frames.add(f)
         if has_pre and frame_start not in frames:
             frames.add(frame_start)
 
@@ -2418,25 +2500,27 @@ def build_export_payload_json(context, head, owner, compact=False):
             epb = eval_rig.pose.bones.get(bn)
             if epb is None:
                 return 0.0, 0.0, 0.0, 1.0, 1.0
-            if not use_lookat_eval:
-                rz = float(epb.rotation_euler.z) if epb.rotation_mode != 'QUATERNION' else float(epb.rotation_quaternion.to_euler('XYZ').z)
-                return float(epb.location.x), float(epb.location.y), rz, abs(float(epb.scale.x)), abs(float(epb.scale.y))
-            # Compute evaluated local pose transform (includes DAMPED_TRACK + TRANSFORM constraint output!)
+            # ALWAYS read post-constraint local matrix for translation so RBXFA_LimitLoc
+            # (both Roblox Front Bounds and 360° Free limits) and Look-At export 1:1 with Blender's viewport!
             if epb.parent is not None:
                 rest_rel = epb.parent.bone.matrix_local.inverted() @ epb.bone.matrix_local
                 pose_rel = epb.parent.matrix.inverted() @ epb.matrix
                 local_mat = rest_rel.inverted() @ pose_rel
             else:
                 local_mat = epb.bone.matrix_local.inverted() @ epb.matrix
-            loc, rot_q, scl = local_mat.decompose()
+            loc = local_mat.to_translation()
+            if not use_lookat_eval:
+                rz = float(epb.rotation_euler.z) if epb.rotation_mode != 'QUATERNION' else float(epb.rotation_quaternion.to_euler('XYZ').z)
+                return float(loc.x), float(loc.y), rz, abs(float(epb.scale.x)), abs(float(epb.scale.y))
+            _, rot_q, scl = local_mat.decompose()
             return float(loc.x), float(loc.y), float(rot_q.to_euler('XYZ').z), abs(float(scl.x)), abs(float(scl.y))
 
-        out = []
+        raw_samples = []
         prev_frame = scene.frame_current
         try:
             for f in sorted(frames):
                 scene.frame_set(f)
-                eval_rig = rig_obj.evaluated_get(context.evaluated_depsgraph_get()) if use_lookat_eval else rig_obj
+                eval_rig = rig_obj.evaluated_get(context.evaluated_depsgraph_get())
                 if bone_name not in eval_rig.pose.bones:
                     continue
                 lx, ly, rz, sx_b, sy_b = _eval_bone_local_delta(eval_rig, bone_name)
@@ -2456,7 +2540,7 @@ def build_export_payload_json(context, head, owner, compact=False):
                 tick = max(0, f - frame_start)
                 sx_val = round(max(0.15, abs(sx_b)), 4) if inc_scale else 1.0
                 sy_val = round(max(0.15, abs(sy_b)), 4) if inc_scale else 1.0
-                rec = {
+                raw_samples.append({
                     "frame": f,
                     "tick": tick,
                     "time_sec": round(tick / fps, 4),
@@ -2465,23 +2549,12 @@ def build_export_payload_json(context, head, owner, compact=False):
                     "rot": round(rz, 4),
                     "sx": sx_val,
                     "sy": sy_val,
-                }
-                # Thin redundant identical frames when sampling every frame for Look-At
-                if use_lookat_eval and len(out) >= 2:
-                    p1, p2 = out[-2], out[-1]
-                    if (
-                        abs(p1["x"] - p2["x"]) < 0.0015 and abs(p2["x"] - rec["x"]) < 0.0015
-                        and abs(p1["y"] - p2["y"]) < 0.0015 and abs(p2["y"] - rec["y"]) < 0.0015
-                        and abs(p1["rot"] - p2["rot"]) < 0.002 and abs(p2["rot"] - rec["rot"]) < 0.002
-                        and abs(p1["sx"] - p2["sx"]) < 0.002 and abs(p2["sx"] - rec["sx"]) < 0.002
-                        and abs(p1["sy"] - p2["sy"]) < 0.002 and abs(p2["sy"] - rec["sy"]) < 0.002
-                    ):
-                        out[-1] = rec
-                        continue
-                out.append(rec)
+                })
         finally:
             scene.frame_set(prev_frame)
-        return out
+        if use_lookat_eval or has_baked_curves:
+            return _thin_transform_samples(raw_samples)
+        return raw_samples
 
     rig_obj = face_library.get_face_rig_object(head)
     limit_enabled = bool(getattr(owner, "rbx_face_limit_enabled", False))

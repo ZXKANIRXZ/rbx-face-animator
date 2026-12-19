@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-> Illustrated walkthrough for **Blender Add-on `v3.18.4`** & **Roblox Studio Plugin `v5.16`** (`RBXFacePlayer v4.13`).
+> Illustrated walkthrough for **Blender Add-on `v3.18.5`** & **Roblox Studio Plugin `v5.16`** (`RBXFacePlayer v4.13`).
 > Also available as a 9-page PDF: **[View / Download PDF (1.6 MB)](Kanir_RBX_Face_Visual_Guide.pdf)**.
 
 ### Quick Jump
