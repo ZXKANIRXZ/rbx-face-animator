@@ -15,7 +15,7 @@
   &nbsp;·&nbsp;
   <a href="https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest"><strong>Download Blender Add-on (.zip)</strong></a>
   &nbsp;·&nbsp;
-  <a href="#visual-button-guide--tutorial-9-slides"><strong>Visual Button Guide (PDF)</strong></a>
+  <a href="#visual-guides--tutorials"><strong>Visual Guides (PDF)</strong></a>
 </p>
 
 > [!WARNING]
@@ -225,11 +225,17 @@ FP.ResetFace(characterRig)
 
 ---
 
-## Visual Button Guide & Tutorial (9 Slides)
+## Visual Guides &amp; Tutorials
 
-Every tab, mode picker, and button in both the **Blender Add-on (`v3.18.5`)** and the **Roblox Studio Plugin (`v5.16`)**, explained on 9 annotated slides.
+### 1. Visual Button Guide (9 Slides)
+Every tab, mode picker, and button in both the **Blender Add-on** and the **Roblox Studio Plugin**, explained on 9 annotated slides.
 
 > **[Open Full-Size Web Guide (`docs/GUIDE.md`)](docs/GUIDE.md)** &nbsp;·&nbsp; **[View / Download PDF (9 Slides · 1.6 MB)](docs/Kanir_RBX_Face_Visual_Guide.pdf)**
+
+### 2. Facepack PNG Exporter Guide — Studio → Blender Bridge (5 Slides)
+Step-by-step walkthrough for exporting any Roblox Toolbox Decal Facepack into transparent `Name_AssetID.png` files inside Blender's Face Gallery.
+
+> **[Open Step-by-Step Web Guide (`docs/PNG_EXPORT_GUIDE.md`)](docs/PNG_EXPORT_GUIDE.md)** &nbsp;·&nbsp; **[View / Download PDF (5 Slides · 1.0 MB)](docs/Kanir_PNG_Exporter_Guide.pdf)**
 
 Click any slide below to view it full-size:
 
