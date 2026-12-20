@@ -65,6 +65,13 @@ Left: **Blender Viewport** · Right: **Roblox Studio** *(real-time playback, zer
   <sub><a href="docs/media/compare/compare_pupil_eye.mp4">Download HD MP4 (1440×720 · 30fps)</a></sub>
 </p>
 
+### R6 IK/FK Rig — All Modes &amp; Transforms (`Aeresei R6 V2.5`)
+<p align="center">
+  <img src="docs/media/compare/compare_r6_ik_fk.webp" width="100%" alt="Blender vs Roblox Studio 1:1 Comparison — R6 IK/FK Rig All Modes" />
+  <br />
+  <sub><a href="docs/media/compare/compare_r6_ik_fk.mp4">Download HD MP4 (1440×720 · 30fps)</a></sub>
+</p>
+
 ---
 
 <p align="center">
@@ -290,15 +297,29 @@ Click any slide below to view it full-size:
 
 ---
 
-## Included Community Face Packs & Credits
+<p align="center">
+  <img src="docs/media/banners/community_ecosystem.webp" width="100%" alt="Community Ecosystem" />
+</p>
 
+Tools, rigs, and face packs built by the Roblox community that work alongside **Kanır RBX Face Animator &amp; Importer**:
+
+### Compatible Studio Animators &amp; Importers
+- **[Eclipse Animator](https://create.roblox.com/store/asset/86116556258301/Eclipse-Animator)** *(by **@riftkuro**)* — **Direct Face Injection:** Injects R6 &amp; R15 `Motor6D` face transforms and `EclipseProperties` (`Texture` + `OrigFace_Hide`) straight into Eclipse Animator saves, or pulls Eclipse body animations into a Cutscene Pack.
+- **[RBXMonkey — Blender Animations](https://create.roblox.com/store/asset/16708835782/RBXMonkey-Blender-Animations)** *(by **Cautioned** · [GitHub](https://github.com/Cautioned/Blender-Animations-Plugin) · [Original DevForum Thread](https://devforum.roblox.com/t/blender-rig-exporter-animation-importer/34729))* — **Body Rig &amp; Animation Bridge:** Export R6/R15 characters to Blender and import body `KeyframeSequence` animations back into Studio, then pair them with **Kanır RBX Face Animator** for synchronized body + face cutscenes.
+
+### Tested IK/FK Blender Rigs *(download separately from their creators)*
+- **[Aeresei R6 IK + FK Blender Rig (V2.5)](https://devforum.roblox.com/t/r6-ik-fk-blender-rig-v2-5/2897914)** *(by **Aeresei** · MIT)* — Auto-detected dual-armature support (`Head_MBlocky` + `InternalArmature`), hides the baked head face without affecting torso/limb materials, and keeps `RigUtilities.py` working.
+- **[MrXen0 R15 Rig for Blender 4.0+ (v1.2)](https://mrxen0.gumroad.com/l/xrdqsb)** *(by **MrXen0**)* — Auto-detected R15 rig binding, pose-invariant face scale during flips/headstands, and automatic baked face hiding.
+- **Standard Roblox &amp; `rbxmonkey` R6 / R15 Rigs** — Supported out-of-the-box with automatic `FRONT` detection, plus a manual **Custom Rig Override** picker for any custom rig hierarchy.
+
+### Included Community Face Packs &amp; Credits
 The release `.zip` comes with three popular community face packs pre-organized inside `pack/` so you can start testing right away:
 
-- **AltiWyre's Face Pack** (eyes, mouths, speech phonemes, pupils, full faces & FX) — created by **[@AltiWyre](https://www.roblox.com/users/51636134/profile)** *(Roblox Creator Marketplace / Toolbox)*.
-- **Playtime Face Pack** (simple, silly/cute, alternates & misc expressions) — created by **[@playtimeyaa](https://www.roblox.com/users/667560314/profile)** *(Roblox Creator Marketplace / Toolbox)*.
-- **Zill's Eye Pack V3** (pupil eye backgrounds & separate pupils) — created by **Zill** *(Roblox Creator Marketplace / Toolbox)*.
+- **AltiWyre's Face Pack** (eyes, mouths, speech phonemes, pupils, full faces &amp; FX) — created by **[@AltiWyre](https://www.roblox.com/users/51636134/profile)** *(Roblox Creator Marketplace / Toolbox)*.
+- **Playtime Face Pack** (simple, silly/cute, alternates &amp; misc expressions) — created by **[@playtimeyaa](https://www.roblox.com/users/667560314/profile)** *(Roblox Creator Marketplace / Toolbox)*.
+- **Zill's Eye Pack V3** (pupil eye backgrounds &amp; separate pupils) — created by **Zill** *(Roblox Creator Marketplace / Toolbox)*.
 
-*(Note: All credit for these face assets belongs to their original creators. If you are the creator of any bundled pack and prefer it not to be included out-of-the-box, please reach out and I will remove it immediately.)*
+*(Note: All credit for these face assets and rigs belongs to their original creators. Rigs are linked only and never bundled. If you are the creator of any bundled face pack and prefer it not to be included out-of-the-box, please reach out and I will remove it immediately.)*
 
 - **Inspiration Credit:** Clean head decal workflow inspired by [mr-xen0/rbx-faceanim-exporter](https://github.com/mr-xen0/rbx-faceanim-exporter).
 
