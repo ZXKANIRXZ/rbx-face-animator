@@ -309,9 +309,8 @@ def capture_preset_from_rig(context, head, owner, name, catalog=""):
             ):
                 bones[bn] = {"loc": loc, "rot": rot, "scale": scl}
 
-    from . import shader_setup
-    _, head_size = shader_setup._head_local_bounds(head)
-    head_scale = round(float(max(head_size.x, head_size.z, 0.5)), 4)
+    from . import rig_resolver
+    head_scale = round(float(rig_resolver.compute_head_frame(head, owner).head_scale), 4)
 
     state = {
         "mode": str(head.get("rbx_face_mode", getattr(context.scene, "rbx_face_setup_mode", "HYBRID"))),

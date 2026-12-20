@@ -5,7 +5,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import face_library, i18n
+from . import face_library, i18n, rig_resolver
 
 FRAME_NAME = "RBX_FaceAnimator_Frame"
 NODE_PREFIX = "RBXFA_"
@@ -226,38 +226,14 @@ def _build_atlas_image(atlas_name, entries, slot0_img=None):
 
 
 def _head_local_bounds(head_obj):
-    pts = [Vector(c) for c in head_obj.bound_box]
-    xs = [p.x for p in pts]
-    ys = [p.y for p in pts]
-    zs = [p.z for p in pts]
-    center = Vector(((min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5, (min(zs) + max(zs)) * 0.5))
-    size = Vector((max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)))
-    return center, size
+    return rig_resolver.head_local_bounds(head_obj)
 
 
 def _detect_front_yaw(head_obj, main_arm):
     """
-    Detect character front direction in head_obj local XY plane relative to standard +Y front.
-    Returns yaw angle in radians (0.0 for +Y front, -pi/2 for +X front, +pi/2 for -X front, etc.).
-    Works automatically for R6/R15 rigs exported at any rotation from Roblox Studio!
+    Detect character front direction yaw (delegates to universal rig_resolver.compute_head_frame).
     """
-    if main_arm is None or main_arm.type != 'ARMATURE':
-        return 0.0
-    bones = main_arm.data.bones
-    left_b = bones.get("Left Arm") or bones.get("LeftUpperArm")
-    right_b = bones.get("Right Arm") or bones.get("RightUpperArm")
-    if left_b is None or right_b is None:
-        return 0.0
-    inv_head = head_obj.matrix_world.inverted()
-    l_pos = inv_head @ (main_arm.matrix_world @ left_b.head_local)
-    r_pos = inv_head @ (main_arm.matrix_world @ right_b.head_local)
-    lr = l_pos - r_pos
-    lr.z = 0.0
-    if lr.length < 1e-4:
-        return 0.0
-    # Cross(Left - Right, Up) points directly out of the character's FRONT!
-    front = lr.cross(Vector((0.0, 0.0, 1.0)))
-    return math.atan2(-front.x, front.y)
+    return rig_resolver.compute_head_frame(head_obj, main_arm).front_yaw
 
 
 MAX_EXTRA_LAYERS = 8
@@ -284,8 +260,7 @@ def apply_rig_bone_limits(rig_obj, head_obj, roblox_limit_enabled=False, driver_
     """
     if rig_obj is None or rig_obj.type != 'ARMATURE':
         return
-    _, size = _head_local_bounds(head_obj)
-    head_scale = max(size.x, size.z, 0.5)
+    head_scale = rig_resolver.compute_head_frame(head_obj, driver_owner).head_scale
 
     rbx_x = head_scale * ROBLOX_LIMIT_X_FACTOR
     rbx_y = head_scale * ROBLOX_LIMIT_Y_FACTOR
@@ -431,14 +406,13 @@ def ensure_face_control_rig(head_obj, main_arm, mode='SPLIT', roblox_limit_enabl
     rig_name = f"RBX_FaceRig_{head_obj.name.replace('/', '_')}"
     rig_obj = face_library.get_face_rig_object(head_obj) or bpy.data.objects.get(rig_name)
 
-    center, size = _head_local_bounds(head_obj)
+    hf = rig_resolver.compute_head_frame(head_obj, main_arm)
+    center = hf.rig_center
+    size = hf.size
     head_radius = max(size.x, size.y, 0.5) * 0.5
     head_height = max(size.z, 0.5)
     front_y = center.y + head_radius * 1.45
     eye_sep_x = head_radius * 0.38
-    front_yaw = _detect_front_yaw(head_obj, main_arm)
-    from mathutils import Matrix
-    rot_around_center = Matrix.Translation(center) @ Matrix.Rotation(front_yaw, 4, 'Z') @ Matrix.Translation(-center)
 
     prev_active = bpy.context.view_layer.objects.active
     prev_mode = prev_active.mode if prev_active else 'OBJECT'
@@ -488,7 +462,7 @@ def ensure_face_control_rig(head_obj, main_arm, mode='SPLIT', roblox_limit_enabl
         arm_data.display_type = 'OCTAHEDRAL'
         arm_data.show_names = True
         rig_obj = bpy.data.objects.new(rig_name, arm_data)
-        col = head_obj.users_collection[0] if head_obj.users_collection else bpy.context.scene.collection
+        col = rig_resolver.resolve_safe_collection(head_obj, main_arm, context=context)
         col.objects.link(rig_obj)
         rig_obj.show_in_front = True
 
@@ -499,14 +473,15 @@ def ensure_face_control_rig(head_obj, main_arm, mode='SPLIT', roblox_limit_enabl
         bpy.ops.object.mode_set(mode='EDIT')
         _add_missing_ctrl_bones(arm_data.edit_bones)
         bpy.ops.object.mode_set(mode='OBJECT')
-        rig_obj.matrix_world = head_obj.matrix_world @ rot_around_center
+        rig_obj.matrix_world = hf.world_matrix
 
         c = rig_obj.constraints.new('CHILD_OF')
         c.name = "Follow_RBX_Head"
-        if main_arm and main_arm.type == 'ARMATURE' and "Head" in main_arm.data.bones:
-            c.target = main_arm
-            c.subtarget = "Head"
-            c.inverse_matrix = (main_arm.matrix_world @ main_arm.pose.bones["Head"].matrix).inverted()
+        drv_target, drv_bone = rig_resolver.resolve_head_driver_target(head_obj, main_arm)
+        if drv_target is not None and drv_target.type == 'ARMATURE' and drv_bone and drv_bone in drv_target.data.bones:
+            c.target = drv_target
+            c.subtarget = drv_bone
+            c.inverse_matrix = (drv_target.matrix_world @ drv_target.pose.bones[drv_bone].matrix).inverted()
         else:
             c.target = head_obj
             c.inverse_matrix = head_obj.matrix_world.inverted()
@@ -542,11 +517,14 @@ def ensure_face_control_rig(head_obj, main_arm, mode='SPLIT', roblox_limit_enabl
 
     apply_rig_bone_limits(rig_obj, head_obj, roblox_limit_enabled=roblox_limit_enabled, driver_owner=(main_arm if main_arm is not None else head_obj))
 
+    drv_target, drv_bone = rig_resolver.resolve_head_driver_target(head_obj, main_arm)
     rig_obj.rbx_ref_head = head_obj
     rig_obj.rbx_ref_owner = main_arm if main_arm is not None else head_obj
     head_obj.rbx_ref_facerig = rig_obj
     rig_obj["rbx_facerig_head"] = head_obj.name
     rig_obj["rbx_facerig_main_arm"] = main_arm.name if main_arm else ""
+    rig_obj["rbx_facerig_driver_arm"] = drv_target.name if (drv_target and drv_target.type == 'ARMATURE') else ""
+    rig_obj["rbx_facerig_driver_bone"] = drv_bone or ""
     head_obj["rbx_facerig_obj"] = rig_obj.name
     return rig_obj
 
@@ -561,6 +539,88 @@ def remove_face_control_rig(head_obj):
     head_obj.rbx_ref_facerig = None
     if "rbx_facerig_obj" in head_obj:
         del head_obj["rbx_facerig_obj"]
+
+
+def _sample_head_skin_color(head_obj, tex_img, head_frame=None):
+    """
+    Sample the median RGB skin color from the back/sides/top of head_obj's UV island
+    on a baked body texture atlas (e.g. MrXen0 R15texture.png, Aeresei R6rig1_diff.png),
+    excluding the front face where a baked smiley/man face is painted.
+    Returns (r, g, b, 1.0) in linear color space, or None if unavailable.
+    """
+    if head_obj is None or head_obj.type != 'MESH' or tex_img is None:
+        return None
+    me = head_obj.data
+    if not me or not me.uv_layers or not me.uv_layers.active:
+        return None
+    w, h = int(tex_img.size[0]), int(tex_img.size[1])
+    if w <= 0 or h <= 0:
+        return None
+    try:
+        px = np.array(tex_img.pixels[:], dtype=np.float32)
+        if px.size != w * h * 4:
+            return None
+        px = px.reshape(h, w, 4)
+    except Exception:
+        return None
+
+    uv_data = me.uv_layers.active.data
+    front_w = head_frame.front_world if head_frame is not None else Vector((0.0, 1.0, 0.0))
+    # Use rest-pose rotation so pose-mode head rotation doesn't shift which faces count as "front"
+    pose_delta = rig_resolver._compute_pose_delta(head_obj, None, None)
+    try:
+        rest_rot3 = (pose_delta.inverted() @ head_obj.matrix_world).to_3x3()
+    except ValueError:
+        rest_rot3 = head_obj.matrix_world.to_3x3()
+
+    samples = []
+    for poly in me.polygons:
+        wn = rest_rot3 @ poly.normal
+        if wn.length < 1e-5:
+            continue
+        wn.normalize()
+        # Exclude front-facing polygons (where the painted original face lives)
+        if wn.dot(front_w) < 0.15:
+            for li in poly.loop_indices:
+                u, v = uv_data[li].uv
+                xi = int(max(0, min(w - 1, round((u % 1.0) * (w - 1)))))
+                yi = int(max(0, min(h - 1, round((v % 1.0) * (h - 1)))))
+                samples.append(px[yi, xi, :3])
+    if not samples:
+        return None
+    med = np.median(np.array(samples, dtype=np.float32), axis=0)
+    return (float(med[0]), float(med[1]), float(med[2]), 1.0)
+
+
+def _hide_baked_head_face_texture(head_obj, mix_node, links, head_frame=None):
+    """
+    On rigs whose Head material uses a single baked body texture atlas (like MrXen0 R15 / Aeresei R6)
+    with a smiley/man face painted directly onto the texture (no separate RBX TextureInstance node),
+    replace mix_node.inputs['A'] with the sampled back-of-head skin color so the baked original face
+    is cleanly hidden as soon as Setup runs (without touching Torso/Arms/Legs materials!).
+    """
+    if head_obj is None or mix_node is None:
+        return False
+    mat = head_obj.data.materials[0] if head_obj.data.materials else None
+    if mat is None or not mat.use_nodes:
+        return False
+    # Standard rbxmonkey rigs separate decals with RBX TextureInstance — leave them untouched
+    if mat.node_tree.nodes.get("RBX TextureInstance") is not None:
+        return False
+    a_in = mix_node.inputs.get("A")
+    if a_in is None or not a_in.is_linked:
+        return False
+    src_node = a_in.links[0].from_node
+    if src_node is None or src_node.type != 'TEX_IMAGE' or src_node.image is None:
+        return False
+    skin_rgba = _sample_head_skin_color(head_obj, src_node.image, head_frame=head_frame)
+    if skin_rgba is None:
+        return False
+    for lk in list(a_in.links):
+        links.remove(lk)
+    a_in.default_value = skin_rgba
+    head_obj["rbx_head_skin_rgb"] = [round(skin_rgba[0], 4), round(skin_rgba[1], 4), round(skin_rgba[2], 4)]
+    return True
 
 
 def _find_head_material_and_mix(head_obj):
@@ -706,12 +766,18 @@ def _add_multi_prop_driver(val_node, target_obj, var_specs, expr):
     return fc
 
 
-def _build_cylindrical_coords(nodes, links, frame, bx, by, head_obj, front_yaw=0.0):
+def _build_cylindrical_coords(nodes, links, frame, bx, by, head_obj, front_yaw=0.0, rig_obj=None, head_frame=None):
     """
     Compute raw cylindrical angle theta in [-pi, +pi] (0 at character front) and vertical v_cyl in [0, 1].
     Using theta directly allows true 360° seamless WRAP(-pi, +pi) with ZERO back-of-head seam!
+    Supports both Z-up standard heads and rotated (e.g. 90°-X OBJ) heads via rig_obj Object coordinates.
     """
-    center, size = _head_local_bounds(head_obj)
+    use_rig_coords = bool(head_frame is not None and head_frame.is_non_zup_head and rig_obj is not None)
+    if use_rig_coords:
+        center, size = head_frame.rig_center, head_frame.size
+        front_yaw = 0.0
+    else:
+        center, size = _head_local_bounds(head_obj)
     head_h = max(size.z, 0.5)
 
     def mk(bl_id, name, dx, dy):
@@ -722,6 +788,8 @@ def _build_cylindrical_coords(nodes, links, frame, bx, by, head_obj, front_yaw=0
         return n
 
     tc = mk("ShaderNodeTexCoord", "ObjCoord", -760, 0)
+    if use_rig_coords:
+        tc.object = rig_obj
 
     sub_c = mk("ShaderNodeVectorMath", "SubCenter", -580, 0)
     sub_c.operation = 'SUBTRACT'
@@ -841,7 +909,7 @@ def _build_atlas_sampler_chain(
     u_or_theta_sock, v_sock, atlas_img, cols, rows, total,
     idx_owner, idx_prop,
     is_cylindrical=False, rig_obj=None, ctrl_bone_name=None, head_scale=1.0,
-    limit_owner=None
+    limit_owner=None, master_scale_bone=None
 ):
     """
     Build UV/360-Wrap + Scale + Bounds + Atlas lookup.
@@ -880,10 +948,24 @@ def _build_atlas_sampler_chain(
         _add_prop_driver(vy, rig_obj, f'pose.bones["{ctrl_bone_name}"].location[1]', f"v * {sens_v:.4f}")
 
         vsx = mk("ShaderNodeValue", "BoneSX", 0, -80)
-        _add_prop_driver(vsx, rig_obj, f'pose.bones["{ctrl_bone_name}"].scale[0]', "max(0.15, v)")
+        if master_scale_bone:
+            _add_multi_bone_val_driver(
+                vsx, rig_obj,
+                [("m", f'pose.bones["{master_scale_bone}"].scale[0]'), ("s", f'pose.bones["{ctrl_bone_name}"].scale[0]')],
+                "max(0.15, m * s)",
+            )
+        else:
+            _add_prop_driver(vsx, rig_obj, f'pose.bones["{ctrl_bone_name}"].scale[0]', "max(0.15, v)")
 
         vsy = mk("ShaderNodeValue", "BoneSY", 0, -200)
-        _add_prop_driver(vsy, rig_obj, f'pose.bones["{ctrl_bone_name}"].scale[1]', "max(0.15, v)")
+        if master_scale_bone:
+            _add_multi_bone_val_driver(
+                vsy, rig_obj,
+                [("m", f'pose.bones["{master_scale_bone}"].scale[1]'), ("s", f'pose.bones["{ctrl_bone_name}"].scale[1]')],
+                "max(0.15, m * s)",
+            )
+        else:
+            _add_prop_driver(vsy, rig_obj, f'pose.bones["{ctrl_bone_name}"].scale[1]', "max(0.15, v)")
 
         vrot = mk("ShaderNodeValue", "BoneRot", 0, -320)
         _add_prop_driver(vrot, rig_obj, f'pose.bones["{ctrl_bone_name}"].rotation_euler[2]', "v")
@@ -1368,13 +1450,13 @@ def _build_plane_atlas_material(mat_name, atlas_img, cols, rows, total, driver_o
             if s_bone:
                 _add_multi_bone_val_driver(
                     px_val, p_rig,
-                    [("m", f'pose.bones["{m_bone}"].location[0]'), ("s", f'pose.bones["{s_bone}"].location[0]')],
-                    f"(m + s) / {p_w:.6f}",
+                    [("e", 'pose.bones["Eye_Ctrl"].scale[0]'), ("m", f'pose.bones["{m_bone}"].location[0]'), ("s", f'pose.bones["{s_bone}"].location[0]')],
+                    f"(m + s) / ({p_w:.6f} * max(0.15, e))",
                 )
                 _add_multi_bone_val_driver(
                     py_val, p_rig,
-                    [("m", f'pose.bones["{m_bone}"].location[1]'), ("s", f'pose.bones["{s_bone}"].location[1]')],
-                    f"-(m + s) / {p_h:.6f}",
+                    [("e", 'pose.bones["Eye_Ctrl"].scale[1]'), ("m", f'pose.bones["{m_bone}"].location[1]'), ("s", f'pose.bones["{s_bone}"].location[1]')],
+                    f"-(m + s) / ({p_h:.6f} * max(0.15, e))",
                 )
                 _add_multi_bone_val_driver(
                     psx_val, p_rig,
@@ -1392,8 +1474,16 @@ def _build_plane_atlas_material(mat_name, atlas_img, cols, rows, total, driver_o
                     "m + s",
                 )
             else:
-                _add_bone_val_driver(px_val, p_rig, f'pose.bones["{m_bone}"].location[0]', f"v / {p_w:.6f}")
-                _add_bone_val_driver(py_val, p_rig, f'pose.bones["{m_bone}"].location[1]', f"-v / {p_h:.6f}")
+                _add_multi_bone_val_driver(
+                    px_val, p_rig,
+                    [("e", 'pose.bones["Eye_Ctrl"].scale[0]'), ("m", f'pose.bones["{m_bone}"].location[0]')],
+                    f"m / ({p_w:.6f} * max(0.15, e))",
+                )
+                _add_multi_bone_val_driver(
+                    py_val, p_rig,
+                    [("e", 'pose.bones["Eye_Ctrl"].scale[1]'), ("m", f'pose.bones["{m_bone}"].location[1]')],
+                    f"-m / ({p_h:.6f} * max(0.15, e))",
+                )
                 _add_multi_bone_val_driver(
                     psx_val, p_rig,
                     [("e", 'pose.bones["Eye_Ctrl"].scale[0]'), ("m", f'pose.bones["{m_bone}"].scale[0]')],
@@ -1553,8 +1643,9 @@ def _ensure_face_plane(
         prop_key_map[f"EXTRA_{ei}"] = f"rbx_plane_extra_{ei}"
     plane_name = obj_name_map[kind]
 
-    center, size = _head_local_bounds(head_obj)
-    head_scale = max(size.x, size.z, 0.5)
+    hf = rig_resolver.compute_head_frame(head_obj, driver_owner)
+    center, size = hf.rig_center, hf.size
+    head_scale = hf.head_scale
     # Exact 0.84 factor matching Roblox Studio RBXFaceStudio v5.0
     w = max(size.x, 0.5) * 0.84
     h = max(size.z, 0.5) * 0.84
@@ -1594,7 +1685,7 @@ def _ensure_face_plane(
     plane_obj = bpy.data.objects.get(plane_name)
     if plane_obj is None:
         plane_obj = bpy.data.objects.new(plane_name, mesh)
-        col = head_obj.users_collection[0] if head_obj.users_collection else bpy.context.scene.collection
+        col = rig_resolver.resolve_safe_collection(head_obj, driver_owner)
         col.objects.link(plane_obj)
     else:
         plane_obj.data = mesh
@@ -1826,9 +1917,10 @@ def setup_head_face_shader(head_obj, driver_owner, mode='FULL', keep_rig=True, c
         dual_eyes=dual_eyes,
     )
     _link_rbxmonkey_motor_bones(driver_owner, rig_obj, head_obj)
-    _, head_size = _head_local_bounds(head_obj)
-    head_scale = max(head_size.x, head_size.z, 0.5)
-    front_yaw = _detect_front_yaw(head_obj, driver_owner if driver_owner.type == 'ARMATURE' else None)
+    hf = rig_resolver.compute_head_frame(head_obj, driver_owner if driver_owner.type == 'ARMATURE' else None)
+    _hide_baked_head_face_texture(head_obj, mix_node, links, head_frame=hf)
+    head_scale = hf.head_scale
+    front_yaw = hf.front_yaw
 
     use_full = (mode in ('FULL', 'HYBRID'))
     use_split = (mode in ('SPLIT', 'PUPIL_EYE', 'HYBRID'))
@@ -1896,7 +1988,10 @@ def setup_head_face_shader(head_obj, driver_owner, mode='FULL', keep_rig=True, c
         if driver_owner.rbx_mouth_index >= m_tot:
             driver_owner.rbx_mouth_index = 0
 
-    theta_sock, v_cyl_sock = _build_cylindrical_coords(nodes, links, frame, bx - 100, by, head_obj, front_yaw=front_yaw)
+    theta_sock, v_cyl_sock = _build_cylindrical_coords(
+        nodes, links, frame, bx - 100, by, head_obj,
+        front_yaw=front_yaw, rig_obj=rig_obj, head_frame=hf
+    )
     bnd_alpha = _build_red_boundary_overlay(
         nodes, links, frame, bx + 1400, by - 1150, theta_sock, v_cyl_sock, driver_owner
     )
@@ -2120,6 +2215,7 @@ def setup_head_face_shader(head_obj, driver_owner, mode='FULL', keep_rig=True, c
                     driver_owner, pl_idx,
                     is_cylindrical=True, rig_obj=rig_obj, ctrl_bone_name=active_bn,
                     head_scale=head_scale, limit_owner=driver_owner,
+                    master_scale_bone="Pupil_Ctrl" if pl_sub else None,
                 )
                 pc_en = nodes.new("ShaderNodeMath")
                 pc_en.operation = 'MULTIPLY'
@@ -2490,8 +2586,9 @@ def ensure_lookat_target(head_obj, rig_obj=None, owner=None):
             bpy.data.armatures.remove(old_data)
 
     tname = f"RBX_LookTarget_{head_obj.name.replace('/', '_')}"
-    center, size = _head_local_bounds(head_obj)
-    head_scale = max(size.x, size.z, 0.5)
+    hf = rig_resolver.compute_head_frame(head_obj, owner)
+    center, size = hf.rig_center, hf.size
+    head_scale = hf.head_scale
 
     arm_data = bpy.data.armatures.new(f"{tname}_Data")
     arm_data.display_type = 'OCTAHEDRAL'
@@ -2499,7 +2596,7 @@ def ensure_lookat_target(head_obj, rig_obj=None, owner=None):
     target = bpy.data.objects.new(tname, arm_data)
     target.show_in_front = True
 
-    col = head_obj.users_collection[0] if head_obj.users_collection else bpy.context.scene.collection
+    col = rig_resolver.resolve_safe_collection(head_obj, owner)
     col.objects.link(target)
 
     # Preserve current active object, selection, and mode (including multi-object Pose Mode!)
@@ -2634,8 +2731,7 @@ def sync_lookat_rig(head_obj, owner, context=None):
     # Exact 1:1 geometric calibration:
     #   - RBX_LookAt   (REPLACE) maps LookAt_Aim   Z_rot [-pi, +pi]     -> X_loc (zero overshoot across 360 deg!)
     #   - RBX_LookAt_Y (ADD)     maps LookAt_Pitch X_rot [-pi/2, +pi/2] -> Y_loc (never inverts behind head!)
-    _, head_size = _head_local_bounds(head_obj)
-    head_scale = max(head_size.x, head_size.z, 0.5)
+    head_scale = rig_resolver.compute_head_frame(head_obj, owner).head_scale
     eye_max_yaw = math.pi
     eye_max_pitch = math.pi * 0.5
     eye_dx = (math.pi / 1.48) * head_scale * max(0.05, range_x)
@@ -2798,7 +2894,12 @@ def _find_matching_rig_object(head_obj, owner, prefix, obj_type=None):
     Never steals an object already owned by another head.
     """
     suffix = _name_dup_suffix(head_obj.name) or _name_dup_suffix(owner.name if owner else "")
-    cols = list(head_obj.users_collection) if head_obj and head_obj.users_collection else []
+    cols = []
+    for src_o in (owner, head_obj):
+        if src_o and src_o.users_collection:
+            for c in src_o.users_collection:
+                if c not in cols:
+                    cols.append(c)
     pool = []
     seen = set()
     for col in cols:
@@ -2825,10 +2926,12 @@ def _find_matching_rig_object(head_obj, owner, prefix, obj_type=None):
         for o in pool:
             if o.name.endswith(suffix) and not _is_claimed_by_other_head(o):
                 return o
-    # Priority 2: Follow_RBX_Head already targets this owner/head
+    # Priority 2: Follow_RBX_Head already targets this owner/driver_arm/head
+    drv_target, _ = rig_resolver.resolve_head_driver_target(head_obj, owner)
+    valid_targets = {t for t in (owner, drv_target, head_obj) if t is not None}
     for o in pool:
         c = o.constraints.get("Follow_RBX_Head")
-        if c and c.target in (owner, head_obj):
+        if c and c.target in valid_targets:
             return o
     # Priority 3: unclaimed object in the same collection
     col_set = set(cols)
@@ -2924,8 +3027,11 @@ def _collect_character_planes(head_obj, owner=None, rig_obj=None):
 
     suffix = _name_dup_suffix(head_obj.name) or _name_dup_suffix(owner.name if owner else "")
     cols = set(head_obj.users_collection) if head_obj.users_collection else set()
+    if owner is not None and owner.users_collection:
+        cols.update(owner.users_collection)
+    drv_target, _ = rig_resolver.resolve_head_driver_target(head_obj, owner)
     parent_targets = {t for t in (head_obj, rig_obj) if t is not None}
-    con_targets = {t for t in (head_obj, owner, rig_obj) if t is not None}
+    con_targets = {t for t in (head_obj, owner, drv_target, rig_obj) if t is not None}
 
     def _belongs_to_other_head(o):
         ref_h = getattr(o, "rbx_ref_head", None)
@@ -3049,7 +3155,8 @@ def detect_duplicated_rig_issues(head_obj, owner):
         if ref_h is not None and ref_h != head_obj:
             return True
         c_head = rig_obj.constraints.get("Follow_RBX_Head")
-        if c_head is not None and c_head.target not in (None, owner, head_obj):
+        drv_target, _ = rig_resolver.resolve_head_driver_target(head_obj, owner)
+        if c_head is not None and c_head.target not in (None, owner, drv_target, head_obj):
             return True
         if _driver_has_foreign_target(rig_obj.animation_data, owner, rig_obj):
             return True
@@ -3099,9 +3206,10 @@ def isolate_duplicated_rig(head_obj, owner, context=None):
     if rig_obj is None:
         rig_obj = face_library.get_face_rig_object(head_obj)
     rig_belongs_to_other = False
+    drv_target, drv_bone = rig_resolver.resolve_head_driver_target(head_obj, owner)
     if rig_obj is not None:
         c_chk = rig_obj.constraints.get("Follow_RBX_Head")
-        if c_chk is not None and c_chk.target not in (None, owner, head_obj):
+        if c_chk is not None and c_chk.target not in (None, owner, drv_target, head_obj):
             rig_belongs_to_other = True
         elif rig_obj.get("rbx_facerig_head", "") not in ("", head_obj.name):
             rig_belongs_to_other = True
@@ -3137,10 +3245,10 @@ def isolate_duplicated_rig(head_obj, owner, context=None):
         # Fix Follow_RBX_Head constraint on the duplicated face rig
         c_head = rig_obj.constraints.get("Follow_RBX_Head")
         if c_head is not None:
-            if owner.type == 'ARMATURE' and "Head" in owner.data.bones:
-                if c_head.target != owner or c_head.subtarget != "Head":
-                    c_head.target = owner
-                    c_head.subtarget = "Head"
+            if drv_target is not None and drv_target.type == 'ARMATURE' and drv_bone and drv_bone in drv_target.data.bones:
+                if c_head.target != drv_target or c_head.subtarget != drv_bone:
+                    c_head.target = drv_target
+                    c_head.subtarget = drv_bone
                     drivers_fixed += 1
             elif c_head.target != head_obj:
                 c_head.target = head_obj

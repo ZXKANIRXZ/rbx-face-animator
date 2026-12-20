@@ -5,6 +5,8 @@ import time
 import bpy
 import bpy.utils.previews
 
+from . import rig_resolver
+
 DEFAULT_ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_FACES_DIR = os.path.join(DEFAULT_ROOT_DIR, "faces")
 
@@ -656,143 +658,29 @@ def find_original_face_image(head_obj):
 
 
 def _find_armature_for_part(mesh_obj):
-    if not mesh_obj or mesh_obj.type != 'MESH':
-        return None
-    for c in mesh_obj.constraints:
-        if c.type == 'CHILD_OF' and c.target and c.target.type == 'ARMATURE':
-            return c.target
-    if mesh_obj.parent and mesh_obj.parent.type == 'ARMATURE':
-        return mesh_obj.parent
-    return None
+    return rig_resolver.find_armature_for_part(mesh_obj)
 
 
 def _find_head_for_armature(arm_obj, scene):
-    if not arm_obj or arm_obj.type != 'ARMATURE':
-        return None
-    # 1. Native PointerProperty (auto-remapped by Blender on duplication!)
-    ref_head = getattr(arm_obj, "rbx_ref_head", None)
-    if ref_head is not None and ref_head.name in bpy.data.objects:
-        return ref_head
-
-    # 2. If it's a FaceRig/LookTarget on a legacy .blend, check Follow_RBX_Head first (Blender remaps constraint targets!)
-    c_follow = arm_obj.constraints.get("Follow_RBX_Head")
-    if c_follow is not None and c_follow.target is not None:
-        if c_follow.target.type == 'MESH' and (c_follow.target.get("rbx_face_setup") or "head" in c_follow.target.name.lower()):
-            return c_follow.target
-        if c_follow.target.type == 'ARMATURE' and c_follow.target != arm_obj:
-            h_from_main = _find_head_for_armature(c_follow.target, scene)
-            if h_from_main is not None:
-                return h_from_main
-
-    # 3. Search Heads whose native PointerProperty rbx_ref_owner == arm_obj
-    if scene is not None:
-        for obj in scene.objects:
-            if obj.type == 'MESH' and getattr(obj, "rbx_ref_owner", None) == arm_obj:
-                return obj
-
-    # 4. Standard R6/R15 Armature -> Head CHILD_OF / parent lookup (Blender remaps these natively on duplication!)
-    fallback = None
-    if scene is not None:
-        for obj in scene.objects:
-            if obj.type != 'MESH':
-                continue
-            for c in obj.constraints:
-                if c.type == 'CHILD_OF' and c.target == arm_obj:
-                    if c.subtarget and c.subtarget.lower() == "head":
-                        return obj
-                    if "head" in obj.name.lower():
-                        fallback = obj
-            if obj.parent == arm_obj:
-                if obj.parent_bone and obj.parent_bone.lower() == "head":
-                    return obj
-                if "head" in obj.name.lower():
-                    fallback = obj
-    if fallback is not None:
-        return fallback
-
-    # 5. Legacy string fallback for old .blend files
-    linked_head_name = arm_obj.get("rbx_facerig_head", "")
-    if linked_head_name and linked_head_name in bpy.data.objects:
-        return bpy.data.objects[linked_head_name]
-    return None
+    return rig_resolver.find_head_for_armature(arm_obj, scene)
 
 
 def _resolve_linked_face_helper(obj, scene):
-    """Resolve (head, owner) for an RBX_FaceRig or RBX_LookTarget armature/empty (PointerProperty + constraint-safe fallback)."""
-    ref_head = getattr(obj, "rbx_ref_head", None)
-    ref_owner = getattr(obj, "rbx_ref_owner", None)
-    if ref_head is not None and ref_head.name in bpy.data.objects:
-        owner = ref_owner if (ref_owner is not None and ref_owner.name in bpy.data.objects) else (_find_armature_for_part(ref_head) or ref_head)
-        return ref_head, owner
+    """Resolve (head, owner) for an RBX_FaceRig or RBX_LookTarget armature/empty."""
+    return rig_resolver._resolve_linked_face_helper(obj, scene)
 
-    # Legacy .blend safety: Follow_RBX_Head constraint target IS remapped by Blender on Duplicate Collection / Shift+D!
-    c_follow = obj.constraints.get("Follow_RBX_Head")
-    if c_follow is not None and c_follow.target is not None:
-        if c_follow.target.type == 'ARMATURE':
-            main_arm = c_follow.target
-            head = _find_head_for_armature(main_arm, scene)
-            if head is not None:
-                return head, main_arm
-        elif c_follow.target.type == 'MESH':
-            head = c_follow.target
-            arm = _find_armature_for_part(head)
-            return head, (arm or head)
 
-    # Legacy .blend safety for RBX_LookTarget: find which RBX_FaceRig tracks THIS target!
-    if obj.get("rbx_is_lookat_target") or obj.name.startswith("RBX_LookTarget_"):
-        for cand in bpy.data.objects:
-            if cand.type == 'ARMATURE' and cand != obj and "LookAt_Aim" in cand.pose.bones:
-                tr = cand.pose.bones["LookAt_Aim"].constraints.get("RBX_LookAt_Track")
-                if tr is not None and tr.target == obj:
-                    return _resolve_linked_face_helper(cand, scene)
-
-    # Final legacy string fallback
-    head = bpy.data.objects.get(obj.get("rbx_facerig_head", ""))
-    main_arm_name = obj.get("rbx_facerig_main_arm", "")
-    main_arm = bpy.data.objects.get(main_arm_name) if main_arm_name else None
-    if head is not None:
-        return head, (main_arm or _find_armature_for_part(head) or head)
-    return None, None
+def resolve_rig_binding(context):
+    """Return full rig_resolver.RigBinding for the active selection (or None)."""
+    return rig_resolver.resolve_rig_binding(context)
 
 
 def resolve_target_rig(context):
     """
-    Returns (head_obj, r6_armature_or_head).
-    Works whether the user selects:
-      - The R6/R15 Armature (Object or Pose mode)
-      - Our RBX_FaceRig Armature (Object or Pose mode!)
-      - Our RBX_LookTarget Armature/Empty
-      - The Head mesh (or any body part constrained to the R6 Armature)
+    Returns (head_obj, control_armature_or_head).
+    Delegates to universal rig_resolver (Standard, Dual-Armature IK/FK, Armature-Mod, Override).
     """
-    if context is None or context.active_object is None:
-        return None, None
-    obj = context.active_object
-    scene = context.scene
-
-    if obj.type == 'ARMATURE':
-        if getattr(obj, "rbx_ref_head", None) is not None or obj.get("rbx_facerig_head") or obj.get("rbx_is_lookat_target"):
-            return _resolve_linked_face_helper(obj, scene)
-        head = _find_head_for_armature(obj, scene)
-        return head, (obj if head is not None else None)
-
-    if obj.type == 'MESH':
-        # If user clicked a 2D face plane, resolve its owning Head & Armature!
-        ref_h = getattr(obj, "rbx_ref_head", None)
-        if ref_h is not None and ref_h.name in bpy.data.objects:
-            arm = getattr(ref_h, "rbx_ref_owner", None) or _find_armature_for_part(ref_h)
-            return ref_h, (arm if arm is not None else ref_h)
-        arm = _find_armature_for_part(obj)
-        if obj.get("rbx_face_setup") or "head" in obj.name.lower():
-            owner = arm or getattr(obj, "rbx_ref_owner", None) or obj
-            return obj, owner
-        if arm is not None:
-            head = _find_head_for_armature(arm, scene)
-            return head, (arm if head is not None else None)
-
-    if getattr(obj, "rbx_ref_head", None) is not None or obj.get("rbx_facerig_head") or obj.get("rbx_is_lookat_target"):
-        return _resolve_linked_face_helper(obj, scene)
-
-    return None, None
+    return rig_resolver.resolve_target_rig(context)
 
 
 def get_face_rig_object(head_obj):

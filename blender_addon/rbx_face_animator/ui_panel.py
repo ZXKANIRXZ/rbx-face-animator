@@ -162,7 +162,7 @@ def _draw_png_bridge_box(layout, tr):
 
 
 class RBXFA_PT_MainPanel(bpy.types.Panel):
-    bl_label = "Kanır RBX Face Animator v3.18.5"
+    bl_label = "Kanır RBX Face Animator v3.19.0"
     bl_idname = "RBXFA_PT_main_panel"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -172,7 +172,9 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
         layout = self.layout
         scene = context.scene
         tr = lambda k, **kw: i18n.t(k, context, **kw)
-        head, owner = face_library.resolve_target_rig(context)
+        binding = face_library.resolve_rig_binding(context)
+        head = binding.head_obj if binding else None
+        owner = binding.owner_obj if binding else None
 
         # --- IK-Helper-Style Top Language Toggle Row (TR | EN) ---
         lang_row = layout.row(align=True)
@@ -183,6 +185,18 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
             box = layout.box()
             box.label(text=tr("no_char"), icon='INFO')
             box.label(text=tr("no_char_hint"))
+            act = context.active_object
+            if act is not None and act.type in ('ARMATURE', 'MESH'):
+                ov_box = box.box()
+                ov_box.label(text=tr("rig_override_title"), icon='TOOL_SETTINGS')
+                ov_box.prop(act, "rbx_override_head", text=tr("rig_override_head"))
+                if act.type == 'ARMATURE':
+                    ov_box.prop_search(act, "rbx_override_bone", act.data, "bones", text=tr("rig_override_bone"))
+                else:
+                    ov_box.prop(act, "rbx_override_bone", text=tr("rig_override_bone"))
+                drow = ov_box.row(align=True)
+                drow.operator("rbxfa.clear_rig_override", text=tr("rig_override_reset"), icon='LOOP_BACK')
+                drow.operator("rbxfa.copy_rig_diagnostic", text=tr("rig_diag_btn"), icon='COPYDOWN')
             f_box = layout.box()
             f_row = f_box.row(align=True)
             op_f = f_row.operator("rbxfa.open_folder", text="faces/", icon='FILE_FOLDER')
@@ -215,7 +229,7 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
         elif is_setup:
             for o in bpy.data.objects:
                 if o != head and o.type == 'MESH' and o.get("rbx_face_setup"):
-                    ow_other = face_library._find_armature_for_part(o) or getattr(o, "rbx_ref_owner", None) or o
+                    ow_other = getattr(o, "rbx_ref_owner", None) or face_library._find_armature_for_part(o) or o
                     if shader_setup.detect_duplicated_rig_issues(o, ow_other):
                         has_dup_issue = True
                         break
@@ -252,8 +266,25 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
         # =====================================================================
         if active_tab == 'SETUP':
             box = layout.box()
-            box.label(text=f"{tr('head')}: {head.name}", icon='USER')
+            prof_tag = f" [{binding.profile}]" if (binding and binding.profile != "STANDARD") else ""
+            box.label(text=f"{tr('head')}: {head.name}{prof_tag}", icon='USER')
             box.label(text=f"{tr('dopesheet')}: {owner.name}", icon='ACTION')
+            if binding and binding.deform_arm is not None and binding.deform_arm != owner:
+                box.label(
+                    text=f"{tr('rig_driver_lbl')}: {binding.deform_arm.name}.{binding.head_bone_name or 'Head'}",
+                    icon='BONE_DATA',
+                )
+            ov_box, ov_open = _draw_collapsible_box(box, scene, "rbx_ui_sec_override", tr("rig_override_title"), icon='TOOL_SETTINGS')
+            if ov_open:
+                ov_box.prop(owner, "rbx_override_head", text=tr("rig_override_head"))
+                drv_arm = (binding.deform_arm if (binding and binding.deform_arm is not None) else (owner if owner.type == 'ARMATURE' else None))
+                if drv_arm is not None and drv_arm.type == 'ARMATURE':
+                    ov_box.prop_search(owner, "rbx_override_bone", drv_arm.data, "bones", text=tr("rig_override_bone"))
+                else:
+                    ov_box.prop(owner, "rbx_override_bone", text=tr("rig_override_bone"))
+                orow = ov_box.row(align=True)
+                orow.operator("rbxfa.clear_rig_override", text=tr("rig_override_reset"), icon='LOOP_BACK')
+                orow.operator("rbxfa.copy_rig_diagnostic", text=tr("rig_diag_btn"), icon='COPYDOWN')
             box.prop(scene, "rbx_face_setup_mode", text=tr("mode"))
             box.prop(scene, "rbx_face_display_mode", text=tr("display_mode"))
             if scene.rbx_face_setup_mode in ('SPLIT', 'HYBRID'):
@@ -777,6 +808,11 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
                     la_box.prop(owner, "rbx_lookat_channel", text=tr("lookat_channel"))
                     inf_row = la_box.row(align=True)
                     inf_row.prop(owner, "rbx_lookat_influence", text=tr("lookat_influence"), slider=True)
+                    cur_infl = float(getattr(owner, "rbx_lookat_influence", 1.0))
+                    op_i0 = inf_row.operator("rbxfa.set_lookat_influence", text="0", depress=(cur_infl <= 0.001))
+                    op_i0.value = 0.0
+                    op_i1 = inf_row.operator("rbxfa.set_lookat_influence", text="1", depress=(cur_infl >= 0.999))
+                    op_i1.value = 1.0
                     op_lk = inf_row.operator("rbxfa.insert_keyframe", text="", icon='KEY_HLT')
                     op_lk.channel = 'LOOKAT_INFLUENCE'
                     op_ld = inf_row.operator("rbxfa.delete_keyframe", text="", icon='KEY_DEHLT')

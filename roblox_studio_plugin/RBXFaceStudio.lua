@@ -1,4 +1,4 @@
--- Kanır RBX Face Importer — All-in-One Roblox Studio Plugin (v5.16)
+-- Kanır RBX Face Importer — All-in-One Roblox Studio Plugin (v5.17)
 -- Tab 1 (Main): Clean Head Decal OR Motor6D Rig Setup, Video-Style Timeline Scrubber, Unlimited JSON File Import, Combined Preview & Unified Cutscene Pack, Eclipse Animator Export
 -- Tab 2 (Side): Facepack Decal -> Transparent PNG (name_id.png) Exporter
 -- Clean head decal workflow inspired by mr-xen0
@@ -26,14 +26,14 @@ local function playWarnSound()
 	end)
 end
 
-local BRIDGE_URL = "http://127.0.0.1:28765/export"
-local BRIDGE_HEALTH_URL = "http://127.0.0.1:28765/health"
+local BRIDGE_URL = "http://localhost:28765/export"
+local BRIDGE_HEALTH_URL = "http://localhost:28765/health"
 
 -- ============================================================================
 -- RUNTIME MODULE SOURCE (installed into ReplicatedStorage.RBXFacePlayer)
 -- ============================================================================
 local PLAYER_MODULE_SOURCE = [[
--- RBXFacePlayer (v4.13): Plays Blender / Cutscene Pack face animations on any R6/R15 character.
+-- RBXFacePlayer (v4.14): Plays Blender / Cutscene Pack face animations on any R6/R15 character.
 -- Supports BOTH Clean Head Decal mode (zero extra parts/Motor6Ds) AND Animated Motor6D mode!
 --
 -- === QUICK CUTSCENE & AI SCRIPTER GUIDE ===
@@ -807,7 +807,7 @@ function RBXFacePlayer.ApplyAtTime(head, data, t)
 				if hasLEye then
 					local lx, ly, lsx, lsy, lrot = sampleTransform(data.left_eye_transforms, t)
 					setLayer("RBXLeftEyeDecal", "RBXLeftEyePart", "LeftEyeMotor", lkf.roblox_texture_url, lx, ly, lsx, lsy, lrot)
-					local lpkf = data.pupil_enabled and sampleStep(data.left_pupil_keyframes, t) or nil
+					local lpkf = puActive and sampleStep(data.left_pupil_keyframes, t) or nil
 					if lpkf and lpkf.roblox_texture_url and lpkf.roblox_texture_url ~= "" then
 						local px, py, psx, psy, prot = sampleTransform(data.left_pupil_transforms, t)
 						setLayer("RBXLeftPupilDecal", "RBXLeftPupilPart", "LeftPupilMotor", lpkf.roblox_texture_url, lx + px, ly + py, lsx * psx, lsy * psy, lrot + prot)
@@ -821,7 +821,7 @@ function RBXFacePlayer.ApplyAtTime(head, data, t)
 				if hasREye then
 					local rx, ry, rsx, rsy, rrot = sampleTransform(data.right_eye_transforms, t)
 					setLayer("RBXRightEyeDecal", "RBXRightEyePart", "RightEyeMotor", rkf.roblox_texture_url, rx, ry, rsx, rsy, rrot)
-					local rpkf = data.pupil_enabled and sampleStep(data.right_pupil_keyframes, t) or nil
+					local rpkf = puActive and sampleStep(data.right_pupil_keyframes, t) or nil
 					if rpkf and rpkf.roblox_texture_url and rpkf.roblox_texture_url ~= "" then
 						local px, py, psx, psy, prot = sampleTransform(data.right_pupil_transforms, t)
 						setLayer("RBXRightPupilDecal", "RBXRightPupilPart", "RightPupilMotor", rpkf.roblox_texture_url, rx + px, ry + py, rsx * psx, rsy * psy, rrot + prot)
@@ -966,6 +966,9 @@ function RBXFacePlayer.ResetFace(target)
 	for _, dName in ipairs({"RBXFullFaceDecal", "RBXEyeDecal", "RBXLeftEyeDecal", "RBXRightEyeDecal", "RBXMouthDecal"}) do
 		updateCleanDecalLayer(head, dName, nil)
 	end
+	local mesh = head:FindFirstChildOfClass("SpecialMesh")
+	local baseW = (mesh and (head.Size.Z * mesh.Scale.X) or head.Size.X) * 0.81
+	local baseH = head.Size.Y * ((mesh and mesh.Scale.Y) or 1.0) * 0.81
 	for _, pair in ipairs({
 		{"RBXFullFacePart", "FullFaceMotor"},
 		{"RBXEyePart", "EyeMotor"},
@@ -985,6 +988,10 @@ function RBXFacePlayer.ResetFace(target)
 		{"RBXExtraPart_8", "ExtraMotor_8"},
 	}) do
 		updateMotorDecalLayer(head, pair[1], pair[2], nil)
+		local fp = findLayerPart(head, pair[1])
+		if fp and fp:IsA("BasePart") then
+			fp.Size = Vector3.new(baseW, baseH, 0.001)
+		end
 		local m = head:FindFirstChild(pair[2])
 		if m and m:IsA("Motor6D") then
 			m.C0 = CFrame.new()
@@ -1727,7 +1734,7 @@ local LANG = {
 		exp_found = "Bulundu: %d adet Decal!",
 		exp_ok = "Başarılı! %s",
 		exp_nobridge = "Bridge kapalı! Blender > Kanır Face > Export > '🚀 PNG Bridge Başlat' butonuna bas.",
-		bridge_online = "✓ Bridge: Bağlı (127.0.0.1:28765)",
+		bridge_online = "✓ Bridge: Bağlı (localhost:28765)",
 		bridge_offline = "● Bridge: Kapalı — Blender'dan 'PNG Bridge Başlat'a bas",
 		bridge_checking = "◐ Bridge kontrol ediliyor...",
 		btn_bridge_check = "🔄 Kontrol",
@@ -1842,7 +1849,7 @@ local LANG = {
 		exp_found = "Found: %d Decals!",
 		exp_ok = "Success! %s",
 		exp_nobridge = "Bridge offline! Click '🚀 Start PNG Bridge' in Blender > Kanır Face > Export.",
-		bridge_online = "✓ Bridge: Online (127.0.0.1:28765)",
+		bridge_online = "✓ Bridge: Online (localhost:28765)",
 		bridge_offline = "● Bridge: Offline — Click 'Start PNG Bridge' in Blender",
 		bridge_checking = "◐ Checking Bridge...",
 		btn_bridge_check = "🔄 Check",
@@ -1931,7 +1938,7 @@ local widgetInfo = DockWidgetPluginGuiInfo.new(
 	Enum.InitialDockState.Float, false, false, 425, 620, 340, 440
 )
 local widget = plugin:CreateDockWidgetPluginGui("RBXFaceStudioWidget", widgetInfo)
-widget.Title = "Kanır RBX Face Importer v5.16"
+widget.Title = "Kanır RBX Face Importer v5.17"
 
 local root = Instance.new("Frame")
 root.Size = UDim2.fromScale(1, 1)
@@ -1978,7 +1985,7 @@ verBadge.Size = UDim2.fromOffset(36, 16)
 verBadge.Position = UDim2.fromOffset(82, 9)
 verBadge.BackgroundColor3 = Color3.fromRGB(28, 29, 36)
 verBadge.TextColor3 = Color3.fromRGB(220, 224, 236)
-verBadge.Text = "v5.16"
+verBadge.Text = "v5.17"
 verBadge.Font = Enum.Font.GothamBold
 verBadge.TextSize = 9
 verBadge.Parent = header
@@ -2819,7 +2826,7 @@ local pngUI = { keepSubfolders = false }
 		bridgeStatusLbl.TextColor3 = C.amber
 		bridgeRowStroke.Color = C.amber
 		task.spawn(function()
-			local ok = pcall(function()
+			local ok, err = pcall(function()
 				return HttpService:GetAsync(BRIDGE_HEALTH_URL, true)
 			end)
 			if ok then
@@ -2827,7 +2834,12 @@ local pngUI = { keepSubfolders = false }
 				bridgeStatusLbl.TextColor3 = Color3.fromRGB(130, 235, 175)
 				bridgeRowStroke.Color = C.green
 			else
-				bridgeStatusLbl.Text = L("bridge_offline")
+				local es = tostring(err or ""):lower()
+				if es:find("denied") or es:find("permission") or es:find("not allowed") or es:find("http requests are not enabled") then
+					bridgeStatusLbl.Text = "• HTTP Permission Required — Allow 'localhost' in Manage Plugins"
+				else
+					bridgeStatusLbl.Text = L("bridge_offline")
+				end
 				bridgeStatusLbl.TextColor3 = Color3.fromRGB(255, 145, 145)
 				bridgeRowStroke.Color = C.stroke
 			end
@@ -3999,16 +4011,17 @@ local function stopPreview()
 				dec.Transparency = 0
 			end
 		end
+		local pMesh = previewHead:FindFirstChildOfClass("SpecialMesh")
+		local pBaseW = (pMesh and (previewHead.Size.Z * pMesh.Scale.X) or previewHead.Size.X) * 0.81
+		local pBaseH = previewHead.Size.Y * ((pMesh and pMesh.Scale.Y) or 1.0) * 0.81
 		for _, pair in ipairs({
 			{"RBXFullFacePart", "FullFaceMotor"},
 			{"RBXEyePart", "EyeMotor"},
 			{"RBXLeftEyePart", "LeftEyeMotor"},
 			{"RBXRightEyePart", "RightEyeMotor"},
-		{"RBXPupilPart", "PupilMotor"},
-		{"RBXLeftPupilPart", "LeftPupilMotor"},
-		{"RBXRightPupilPart", "RightPupilMotor"},
-			{"RBXLeftEyePart", "LeftEyeMotor"},
-			{"RBXRightEyePart", "RightEyeMotor"},
+			{"RBXPupilPart", "PupilMotor"},
+			{"RBXLeftPupilPart", "LeftPupilMotor"},
+			{"RBXRightPupilPart", "RightPupilMotor"},
 			{"RBXMouthPart", "MouthMotor"},
 			{"RBXExtraPart", "ExtraMotor"},
 			{"RBXExtraPart_2", "ExtraMotor_2"},
@@ -4025,6 +4038,9 @@ local function stopPreview()
 				m.Transform = CFrame.new()
 			end
 			local fp = findPluginLayerPart(previewHead, pair[1])
+			if fp and fp:IsA("BasePart") then
+				fp.Size = Vector3.new(pBaseW, pBaseH, 0.001)
+			end
 			local dec = fp and fp:FindFirstChild("FaceDecal")
 			if dec then
 				-- Clear texture only if we are restoring original face; keep Transparency = 0 so future edits are immediately visible
@@ -4220,7 +4236,7 @@ local function applyFaceDataAtTime(head, data, t, updateMotorC0)
 				if hasLE then
 					local lx, ly, lsx, lsy, lrot = sampleTransform(data.left_eye_transforms, t)
 					applyLayer("RBXLeftEyeDecal", "RBXLeftEyePart", "LeftEyeMotor", lkf.roblox_texture_url, lx, ly, lsx, lsy, lrot)
-					local lpkf = data.pupil_enabled and sampleStep(data.left_pupil_keyframes, t) or nil
+					local lpkf = puActive and sampleStep(data.left_pupil_keyframes, t) or nil
 					if lpkf and lpkf.roblox_texture_url and lpkf.roblox_texture_url ~= "" then
 						local px, py, psx, psy, prot = sampleTransform(data.left_pupil_transforms, t)
 						applyLayer("RBXLeftPupilDecal", "RBXLeftPupilPart", "LeftPupilMotor", lpkf.roblox_texture_url, lx + px, ly + py, lsx * psx, lsy * psy, lrot + prot)
@@ -4234,7 +4250,7 @@ local function applyFaceDataAtTime(head, data, t, updateMotorC0)
 				if hasRE then
 					local rx, ry, rsx, rsy, rrot = sampleTransform(data.right_eye_transforms, t)
 					applyLayer("RBXRightEyeDecal", "RBXRightEyePart", "RightEyeMotor", rkf.roblox_texture_url, rx, ry, rsx, rsy, rrot)
-					local rpkf = data.pupil_enabled and sampleStep(data.right_pupil_keyframes, t) or nil
+					local rpkf = puActive and sampleStep(data.right_pupil_keyframes, t) or nil
 					if rpkf and rpkf.roblox_texture_url and rpkf.roblox_texture_url ~= "" then
 						local px, py, psx, psy, prot = sampleTransform(data.right_pupil_transforms, t)
 						applyLayer("RBXRightPupilDecal", "RBXRightPupilPart", "RightPupilMotor", rpkf.roblox_texture_url, rx + px, ry + py, rsx * psx, rsy * psy, rrot + prot)
@@ -5750,7 +5766,7 @@ moonBakeBtn.MouseButton1Click:Connect(function()
 
 	-- 1) FaceData ModuleScript (auto-chunks >170 KB animations so unlimited length works!)
 	local encoded = HttpService:JSONEncode(payload)
-	writeFaceDataModule(pack, "FaceData", encoded, "-- RBX Face Studio v5.16 — FaceData (" .. sourceNote .. ")")
+	writeFaceDataModule(pack, "FaceData", encoded, "-- RBX Face Studio v5.17 — FaceData (" .. sourceNote .. ")")
 
 	-- 1b) FaceAssets Decal Cache Folder (auto-replicated & preloaded as real Decal instances for instant zero-lag swaps!)
 	ensureFaceAssetsFolder(pack, "FaceAssets", payload)
@@ -5793,7 +5809,7 @@ moonBakeBtn.MouseButton1Click:Connect(function()
 	-- 4) Play ModuleScript (1-line API for Human & AI Scripters — auto-preloads Decal instances from FaceAssets!)
 	local playMod = Instance.new("ModuleScript")
 	playMod.Name = "Play"
-	playMod.Source = [[-- RBX Face Studio v5.16 — Unified Cutscene Pack Player
+	playMod.Source = [[-- RBX Face Studio v5.17 — Unified Cutscene Pack Player
 -- === USAGE (1 LINE) ===
 --   local Cutscene = require(game.ReplicatedStorage.RBXCutscenes.]] .. packName .. [[.Play)
 --   local handle = Cutscene.Start(characterRig, false) -- true = looped
@@ -6199,23 +6215,44 @@ local function resetSelectedRigAndFace()
 		setStatus(L("err_no_head"), C.red)
 		return
 	end
-	-- Reset all face decals & face layer Motor6Ds
-	local origTex = head:GetAttribute("FaceAnim_OrigTex")
-	local origDecal = head:FindFirstChild("face")
+	-- Reset all face decals & face layer Motor6Ds + Part sizes
+	local origTex = head:GetAttribute("FaceAnim_OrigTexture") or head:GetAttribute("FaceAnim_OrigTex")
+	local origDecal = findOriginalFaceDecal(head)
 	if origDecal and origDecal:IsA("Decal") then
-		if origTex then origDecal.Texture = origTex end
+		if origTex and origTex ~= "" then origDecal.Texture = origTex end
 		origDecal.Transparency = 0
 	end
-	for _, dName in ipairs({"RBXFullFaceDecal", "RBXEyeDecal", "RBXMouthDecal"}) do
+	for _, dName in ipairs({"RBXFullFaceDecal", "RBXEyeDecal", "RBXLeftEyeDecal", "RBXRightEyeDecal", "RBXMouthDecal"}) do
 		local d = head:FindFirstChild(dName)
 		if d and d:IsA("Decal") then
 			d.Texture = ""
 			d.Transparency = 1
 		end
 	end
-	for _, pName in ipairs({"RBXFullFacePart", "RBXEyePart", "RBXLeftEyePart", "RBXRightEyePart", "RBXMouthPart"}) do
-		local fp = findPluginLayerPart(head, pName)
-		if fp then
+	local rMesh = head:FindFirstChildOfClass("SpecialMesh")
+	local rBaseW = (rMesh and (head.Size.Z * rMesh.Scale.X) or head.Size.X) * 0.81
+	local rBaseH = head.Size.Y * ((rMesh and rMesh.Scale.Y) or 1.0) * 0.81
+	for _, pair in ipairs({
+		{"RBXFullFacePart", "FullFaceMotor"},
+		{"RBXEyePart", "EyeMotor"},
+		{"RBXLeftEyePart", "LeftEyeMotor"},
+		{"RBXRightEyePart", "RightEyeMotor"},
+		{"RBXPupilPart", "PupilMotor"},
+		{"RBXLeftPupilPart", "LeftPupilMotor"},
+		{"RBXRightPupilPart", "RightPupilMotor"},
+		{"RBXMouthPart", "MouthMotor"},
+		{"RBXExtraPart", "ExtraMotor"},
+		{"RBXExtraPart_2", "ExtraMotor_2"},
+		{"RBXExtraPart_3", "ExtraMotor_3"},
+		{"RBXExtraPart_4", "ExtraMotor_4"},
+		{"RBXExtraPart_5", "ExtraMotor_5"},
+		{"RBXExtraPart_6", "ExtraMotor_6"},
+		{"RBXExtraPart_7", "ExtraMotor_7"},
+		{"RBXExtraPart_8", "ExtraMotor_8"},
+	}) do
+		local fp = findPluginLayerPart(head, pair[1])
+		if fp and fp:IsA("BasePart") then
+			fp.Size = Vector3.new(rBaseW, rBaseH, 0.001)
 			local fd = fp:FindFirstChild("FaceDecal")
 			if fd and fd:IsA("Decal") then
 				fd.Texture = ""
@@ -6229,17 +6266,26 @@ local function resetSelectedRigAndFace()
 					if img then img.Image = "" end
 				end
 			end
-			local m = fp:FindFirstChildOfClass("Motor6D")
-			if m then
-				m.Transform = CFrame.new()
-				local baseC0 = m:GetAttribute("BaseC0")
-				if typeof(baseC0) == "CFrame" then m.C0 = baseC0 end
-			end
+		end
+		local m = head:FindFirstChild(pair[2])
+		if m and m:IsA("Motor6D") then
+			m.Transform = CFrame.new()
+			local baseC0 = m:GetAttribute("BaseC0")
+			m.C0 = (typeof(baseC0) == "CFrame") and baseC0 or CFrame.new()
 		end
 	end
-	-- Reset all body Motor6D Transforms on the entire rig (fixes frozen rbxmonkey/preview poses!)
+	-- Stop any active Animator tracks & reset all body Motor6D Transforms on the entire rig
 	local targetModel = rigModel or head.Parent
 	if targetModel then
+		for _, desc in ipairs(targetModel:GetDescendants()) do
+			if desc:IsA("Animator") then
+				pcall(function()
+					for _, trk in ipairs(desc:GetPlayingAnimationTracks()) do
+						trk:Stop(0)
+					end
+				end)
+			end
+		end
 		for _, desc in ipairs(targetModel:GetDescendants()) do
 			if desc:IsA("Motor6D") then
 				desc.Transform = CFrame.new()
@@ -6646,7 +6692,7 @@ saveModBtn.MouseButton1Click:Connect(function()
 		folder,
 		"FaceAnim_" .. tostring(os.time()),
 		rawJson,
-		"-- RBX Face Studio v5.16 Data Module\n--   local RBXFacePlayer = require(game.ReplicatedStorage.RBXFacePlayer)\n--   local faceData = require(script)\n--   local cs = RBXFacePlayer.PlayCutscene(character, \"rbxassetid://YOUR_BODY_ANIM_ID\", faceData, false)"
+		"-- RBX Face Studio v5.17 Data Module\n--   local RBXFacePlayer = require(game.ReplicatedStorage.RBXFacePlayer)\n--   local faceData = require(script)\n--   local cs = RBXFacePlayer.PlayCutscene(character, \"rbxassetid://YOUR_BODY_ANIM_ID\", faceData, false)"
 	)
 	Selection:Set({mod})
 	setStatus(string.format(L("saved_mod"), mod.Name), C.purple)
@@ -6967,7 +7013,7 @@ makeScriptBtn.MouseButton1Click:Connect(function()
 	local sc = Instance.new("Script")
 	sc.Name = "RBXFaceCutsceneExample"
 	sc.Disabled = true
-	sc.Source = [[-- RBX Face Studio v5.16 — Cutscene / Synchronized Playback Example
+	sc.Source = [[-- RBX Face Studio v5.17 — Cutscene / Synchronized Playback Example
 -- 1) Publish your merged KeyframeSequence (AnimSaves/<Name>_WithFace) to Roblox and copy its Animation ID.
 -- 2) Paste the Animation ID below and set Enabled = true (or call PlayCutscene from your own LocalScript/Script).
 

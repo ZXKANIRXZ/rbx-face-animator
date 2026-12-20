@@ -13,7 +13,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper
 
-from . import face_library, i18n, presets, shader_setup
+from . import face_library, i18n, presets, rig_resolver, shader_setup
 
 
 def iter_object_fcurves(obj):
@@ -236,8 +236,90 @@ def insert_prop_keyframe(owner_obj, data_path, frame, interpolation='CONSTANT'):
                 fc.update()
 
 
+_RESTRICTIVE_KEYING_SETS = {
+    "BUILTIN_KSI_LocRot",
+    "Location",
+    "Rotation",
+    "BUILTIN_KSI_VisualLocRot",
+    "BUILTIN_KSI_VisualLoc",
+    "BUILTIN_KSI_VisualRot",
+}
+
+_SUPERSET_KEYING_SETS = {
+    "LocRotScale",
+    "LocRotScaleCProp",
+    "BUILTIN_KSI_VisualLocRotScale",
+    "WholeCharacter",
+    "WholeCharacterSelected",
+}
+
+
+def ensure_face_autokey_keyingset(scene, enable_blender_autokey=False):
+    """
+    Ensure Blender's Auto-Keying never silently drops Scale keyframes on face control bones
+    (e.g. community rigs like Aeresei R6 ship with active keying set 'Location & Rotation').
+    When enable_blender_autokey=True, enables Blender Auto-Keying with Location, Rotation & Scale.
+    """
+    if scene is None:
+        return False
+    ts = getattr(scene, "tool_settings", None)
+    ks_all = getattr(scene, "keying_sets_all", None)
+    if ts is None or ks_all is None:
+        return False
+
+    target_ks = next((ks for ks in ks_all if ks.bl_idname == "LocRotScale"), None)
+    if target_ks is None:
+        target_ks = ks_all.get("Location, Rotation & Scale") or ks_all.get("LocRotScale")
+
+    changed = False
+    if enable_blender_autokey:
+        if not ts.use_keyframe_insert_auto:
+            ts.use_keyframe_insert_auto = True
+            changed = True
+        if not ts.use_keyframe_insert_keyingset:
+            ts.use_keyframe_insert_keyingset = True
+            changed = True
+        cur_id = ks_all.active.bl_idname if ks_all.active else ""
+        if cur_id not in _SUPERSET_KEYING_SETS and target_ks is not None:
+            ks_all.active = target_ks
+            changed = True
+    else:
+        if ts.use_keyframe_insert_auto and ts.use_keyframe_insert_keyingset:
+            cur_id = ks_all.active.bl_idname if ks_all.active else ""
+            if cur_id in _RESTRICTIVE_KEYING_SETS and target_ks is not None:
+                ks_all.active = target_ks
+                changed = True
+    return changed
+
+
+def _bone_name_for_kind(kind):
+    if kind == 'FACE':
+        return "Face_Ctrl"
+    if kind == 'EYE':
+        return "Eye_Ctrl"
+    if kind == 'LEFT_EYE':
+        return "LeftEye_Ctrl"
+    if kind == 'RIGHT_EYE':
+        return "RightEye_Ctrl"
+    if kind == 'MOUTH':
+        return "Mouth_Ctrl"
+    if kind == 'PUPIL':
+        return "Pupil_Ctrl"
+    if kind == 'LEFT_PUPIL':
+        return "LeftPupil_Ctrl"
+    if kind == 'RIGHT_PUPIL':
+        return "RightPupil_Ctrl"
+    if kind == 'EXTRA':
+        return "Extra_Ctrl"
+    if str(kind).startswith("EXTRA_"):
+        suffix = str(kind).split("_", 1)[1]
+        if suffix.isdigit():
+            return f"Extra_Ctrl_{suffix}"
+    return None
+
+
 def insert_bone_keyframe(rig_obj, bone_name, frame):
-    if rig_obj is None or rig_obj.type != 'ARMATURE' or bone_name not in rig_obj.pose.bones:
+    if rig_obj is None or rig_obj.type != 'ARMATURE' or not bone_name or bone_name not in rig_obj.pose.bones:
         return
     pb = rig_obj.pose.bones[bone_name]
     pb.rotation_mode = 'XYZ'
@@ -374,12 +456,54 @@ class RBXFA_OT_SetupHead(bpy.types.Operator):
             display_mode=display_mode, dual_eyes=dual_eyes,
         )
         enforce_constant_slot_keyframes(owner)
+        if getattr(context.scene, "rbx_face_autokey", True):
+            ensure_face_autokey_keyingset(context.scene, enable_blender_autokey=True)
+        # Auto-switch Solid/Wireframe 3D viewports to Material Preview so face shaders & hidden baked faces render properly
+        # (e.g. community rigs like MrXen0 R15 ship in Solid+Texture mode which ignores shader nodes and shows the raw atlas!)
+        if context.screen is not None:
+            for area in context.screen.areas:
+                if area.type == 'VIEW_3D':
+                    sp = area.spaces.active
+                    if sp is not None and sp.shading.type in ('SOLID', 'WIREFRAME'):
+                        sp.shading.type = 'MATERIAL'
+                        area.tag_redraw()
         self.report({'INFO'}, i18n.t("setup_ready", context, head=head.name, summary=summary))
         return {'FINISHED'}
 
 
+_ALL_SLOT_PROPS = (
+    "rbx_face_index",
+    "rbx_eye_index",
+    "rbx_left_eye_index",
+    "rbx_right_eye_index",
+    "rbx_mouth_index",
+    "rbx_pupil_index",
+    "rbx_left_pupil_index",
+    "rbx_right_pupil_index",
+)
+
+
+def keyframe_switch_slots(owner, frame, frame_start=None):
+    """Auto-keyframe all expression slot properties as CONSTANT on a mode / Dual-Eye switch frame.
+    If a slot has no keyframes yet and frame > frame_start, also anchor its current value at frame_start
+    so changing a face/eye/mouth later never retroactively overwrites earlier segments."""
+    if owner is None:
+        return
+    keyed_paths = {
+        fc.data_path
+        for fc in iter_object_fcurves(owner)
+        if len(fc.keyframe_points) > 0
+    }
+    for prop_name in _ALL_SLOT_PROPS:
+        if not hasattr(owner, prop_name):
+            continue
+        if frame_start is not None and frame > frame_start and prop_name not in keyed_paths:
+            insert_prop_keyframe(owner, prop_name, frame_start, 'CONSTANT')
+        insert_prop_keyframe(owner, prop_name, frame, 'CONSTANT')
+
+
 def keyframe_switch_rigs(rig_obj, dual_eyes, frame):
-    """Auto-keyframe Full Face + Eye/Mouth control bones at their current poses on a layer switch frame."""
+    """Auto-keyframe Full Face + Eye/Pupil/Mouth control bones (Loc+Rot+Scale) on a layer switch frame."""
     if rig_obj is None:
         return
     insert_bone_keyframe(rig_obj, "Face_Ctrl", frame)
@@ -388,6 +512,9 @@ def keyframe_switch_rigs(rig_obj, dual_eyes, frame):
         insert_bone_keyframe(rig_obj, "RightEye_Ctrl", frame)
     else:
         insert_bone_keyframe(rig_obj, "Eye_Ctrl", frame)
+    insert_bone_keyframe(rig_obj, "Pupil_Ctrl", frame)
+    insert_bone_keyframe(rig_obj, "LeftPupil_Ctrl", frame)
+    insert_bone_keyframe(rig_obj, "RightPupil_Ctrl", frame)
     insert_bone_keyframe(rig_obj, "Mouth_Ctrl", frame)
 
 
@@ -419,11 +546,13 @@ class RBXFA_OT_SetLayerSwitch(bpy.types.Operator):
             insert_prop_keyframe(owner, "rbx_face_layer_switch", scene.frame_start, 'CONSTANT')
             owner.rbx_face_layer_switch = new_val
             insert_prop_keyframe(owner, "rbx_face_layer_switch", scene.frame_current, 'CONSTANT')
+            keyframe_switch_slots(owner, scene.frame_current, scene.frame_start)
             keyframe_switch_rigs(rig_obj, dual, scene.frame_current)
         else:
             owner.rbx_face_layer_switch = new_val
             if scene.rbx_face_autokey or has_sw_keys or new_val != prev_val:
                 insert_prop_keyframe(owner, "rbx_face_layer_switch", scene.frame_current, 'CONSTANT')
+                keyframe_switch_slots(owner, scene.frame_current, scene.frame_start)
                 keyframe_switch_rigs(rig_obj, dual, scene.frame_current)
         mode = head.get("rbx_face_mode", 'HYBRID')
         main_arm = owner if owner.type == 'ARMATURE' else None
@@ -525,9 +654,23 @@ class RBXFA_OT_SelectSlot(bpy.types.Operator):
             )
 
         prop = _get_index_prop_name(self.kind)
+        prev_slot = getattr(owner, prop, 0)
+        if context.scene.rbx_face_autokey and context.scene.frame_current > context.scene.frame_start and prev_slot != self.slot:
+            has_prop_keys = any(
+                fc.data_path == prop and len(fc.keyframe_points) > 0
+                for fc in iter_object_fcurves(owner)
+            )
+            if not has_prop_keys:
+                # Anchor the previous expression at frame_start so earlier frames are NEVER overwritten retroactively!
+                insert_prop_keyframe(owner, prop, context.scene.frame_start, 'CONSTANT')
         setattr(owner, prop, self.slot)
         if context.scene.rbx_face_autokey:
+            ensure_face_autokey_keyingset(context.scene, enable_blender_autokey=False)
             insert_prop_keyframe(owner, prop, context.scene.frame_current, 'CONSTANT')
+            bname = _bone_name_for_kind(self.kind)
+            if bname:
+                rig_obj = face_library.get_face_rig_object(head)
+                insert_bone_keyframe(rig_obj, bname, context.scene.frame_current)
         head.update_tag()
         owner.update_tag()
         if context.screen:
@@ -819,6 +962,97 @@ class RBXFA_OT_BatchSelectAction(bpy.types.Operator):
         return {'FINISHED'}
 
 
+_IN_GALLERY_STATE_LOAD = False
+_GALLERY_STATE_LOADED_SCENES = set()
+
+_TREE_ROOT_PROPS = {
+    'FACE': "rbx_tree_open_face",
+    'EYE': "rbx_tree_open_eye",
+    'MOUTH': "rbx_tree_open_mouth",
+    'EXTRA': "rbx_tree_open_extra",
+    'PACK': "rbx_tree_open_pack",
+}
+
+
+def _gallery_state_file():
+    try:
+        cfg = bpy.utils.user_resource('CONFIG', create=True)
+        if cfg:
+            return os.path.join(cfg, "kanir_rbx_face_gallery_state.json")
+    except Exception:
+        pass
+    return None
+
+
+def save_gallery_state(scene):
+    """Persist Face Gallery tree open/closed states & last visited folder/page across popups and restarts."""
+    if _IN_GALLERY_STATE_LOAD or scene is None:
+        return
+    path = _gallery_state_file()
+    if not path:
+        return
+    try:
+        state = {
+            "remember_last": bool(getattr(scene, "rbx_tree_remember_last", True)),
+            "open_roots": {
+                k: bool(getattr(scene, p, True)) for k, p in _TREE_ROOT_PROPS.items()
+            },
+            "open_paths": sorted(_get_open_tree_paths(scene)),
+            "last_browse": {
+                "kind": str(getattr(scene, "rbx_tree_browse_kind", "FACE") or "FACE"),
+                "cat": str(getattr(scene, "rbx_tree_browse_cat", "__ALL__") or "__ALL__"),
+                "page": int(max(0, getattr(scene, "rbx_tree_page", 0))),
+            },
+        }
+        with open(path, "w", encoding="utf-8") as fp:
+            json.dump(state, fp, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def load_gallery_state_into_scene(scene, force=False):
+    """Load persisted gallery tree states & last folder into scene (once per scene or when forced)."""
+    global _IN_GALLERY_STATE_LOAD
+    if scene is None:
+        return None
+    path = _gallery_state_file()
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fp:
+            state = json.load(fp)
+    except Exception:
+        return None
+    if not isinstance(state, dict):
+        return None
+
+    scene_key = scene.as_pointer()
+    if force or scene_key not in _GALLERY_STATE_LOADED_SCENES:
+        _IN_GALLERY_STATE_LOAD = True
+        try:
+            if "remember_last" in state and hasattr(scene, "rbx_tree_remember_last"):
+                scene.rbx_tree_remember_last = bool(state["remember_last"])
+            open_roots = state.get("open_roots")
+            if isinstance(open_roots, dict):
+                for k, p in _TREE_ROOT_PROPS.items():
+                    if k in open_roots and hasattr(scene, p):
+                        setattr(scene, p, bool(open_roots[k]))
+            open_paths = state.get("open_paths")
+            if isinstance(open_paths, list) and hasattr(scene, "rbx_tree_open_paths"):
+                scene.rbx_tree_open_paths = json.dumps(sorted({str(x) for x in open_paths if x}))
+            lb = state.get("last_browse")
+            if isinstance(lb, dict) and bool(getattr(scene, "rbx_tree_remember_last", True)):
+                if lb.get("kind"):
+                    scene.rbx_tree_browse_kind = str(lb["kind"])
+                if lb.get("cat"):
+                    scene.rbx_tree_browse_cat = str(lb["cat"])
+                scene.rbx_tree_page = int(max(0, lb.get("page", 0)))
+            _GALLERY_STATE_LOADED_SCENES.add(scene_key)
+        finally:
+            _IN_GALLERY_STATE_LOAD = False
+    return state
+
+
 class RBXFA_OT_SetGalleryPage(bpy.types.Operator):
     """Navigate gallery pages (24 thumbnails per page for instant 60 FPS browsing)."""
     bl_idname = "rbxfa.set_gallery_page"
@@ -834,6 +1068,7 @@ class RBXFA_OT_SetGalleryPage(bpy.types.Operator):
             scene.rbx_tree_page = self.page
         else:
             scene.rbx_tree_page = max(0, getattr(scene, "rbx_tree_page", 0) + self.delta)
+        save_gallery_state(scene)
         if context.screen:
             for area in context.screen.areas:
                 area.tag_redraw()
@@ -973,6 +1208,7 @@ class RBXFA_OT_ToggleCatalogTreeFolder(bpy.types.Operator):
         else:
             opened.add(self.node_key)
         _set_open_tree_paths(scene, opened)
+        save_gallery_state(scene)
         if context.screen:
             for area in context.screen.areas:
                 area.tag_redraw()
@@ -1000,6 +1236,7 @@ class RBXFA_OT_SelectCatalogTreeNode(bpy.types.Operator):
                 setattr(scene, self.sync_prop, self.catalog)
             except Exception:
                 pass
+        save_gallery_state(scene)
         if context.screen:
             for area in context.screen.areas:
                 area.tag_redraw()
@@ -1094,20 +1331,25 @@ class RBXFA_OT_OpenPickerPopup(bpy.types.Operator):
                 )
         scene = context.scene
         cat_prop = _get_catalog_prop_name(self.kind)
-        scene.rbx_tree_browse_kind = lib_kind
-        scene.rbx_tree_browse_cat = getattr(scene, cat_prop, "__ALL__")
-        scene.rbx_tree_page = 0
+        saved_state = load_gallery_state_into_scene(scene, force=False)
+        remember_last = bool(getattr(scene, "rbx_tree_remember_last", True))
+        cur_kind = getattr(scene, "rbx_tree_browse_kind", "") or ""
+        cur_cat = getattr(scene, "rbx_tree_browse_cat", "") or ""
+
+        if remember_last and cur_kind in _TREE_ROOT_PROPS:
+            # Keep the exact last clicked folder & page (only fall back if that subfolder was deleted on disk)
+            if cur_cat not in ("__ALL__", "__ROOT__", ""):
+                valid_cats = set(face_library.list_catalogs(face_library.get_dir_for_kind(cur_kind, context)))
+                if cur_cat not in valid_cats:
+                    scene.rbx_tree_browse_cat = "__ALL__"
+                    scene.rbx_tree_page = 0
+        else:
+            scene.rbx_tree_browse_kind = lib_kind
+            scene.rbx_tree_browse_cat = getattr(scene, cat_prop, "__ALL__")
+            scene.rbx_tree_page = 0
+            if saved_state is None and lib_kind in _TREE_ROOT_PROPS:
+                setattr(scene, _TREE_ROOT_PROPS[lib_kind], True)
         scene.rbx_tree_last_idx = -1
-        # Auto-expand active category in tree
-        open_prop_map = {
-            'FACE': "rbx_tree_open_face",
-            'EYE': "rbx_tree_open_eye",
-            'MOUTH': "rbx_tree_open_mouth",
-            'EXTRA': "rbx_tree_open_extra",
-            'PACK': "rbx_tree_open_pack",
-        }
-        if lib_kind in open_prop_map:
-            setattr(scene, open_prop_map[lib_kind], True)
         # Use invoke_props_dialog so clicking folder tree / Pick-Up / Drop NEVER closes the gallery window!
         return context.window_manager.invoke_props_dialog(self, width=700)
 
@@ -1171,6 +1413,12 @@ class RBXFA_OT_OpenPickerPopup(bpy.types.Operator):
         op_mv = r1.operator("rbxfa.move_to_catalog", text=mv_txt, icon='FILE_PARENT')
         op_mv.kind = lib_kind
         r1.operator("rbxfa.refresh_library", text="", icon='FILE_REFRESH')
+        r1.prop(
+            scene, "rbx_tree_remember_last",
+            text="Remember Last" if is_en else "Son Yeri Hatırla",
+            toggle=True,
+            icon='PINNED' if getattr(scene, "rbx_tree_remember_last", True) else 'UNPINNED',
+        )
 
         # Background contrast row (Checkerboard / Light / Dark / Custom Color)
         r_bg = top.row(align=True)
@@ -1637,7 +1885,18 @@ class RBXFA_OT_ResetControlBone(bpy.types.Operator):
             pb.rotation_euler = (0.0, 0.0, 0.0)
             pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
             pb.scale = (1.0, 1.0, 1.0)
+            if (
+                getattr(context.scene, "rbx_face_autokey", False)
+                or getattr(context.scene.tool_settings, "use_keyframe_insert_auto", False)
+            ):
+                insert_bone_keyframe(rig_obj, bname, context.scene.frame_current)
             rig_obj.update_tag()
+            if context.view_layer:
+                context.view_layer.update()
+            if context.screen:
+                for area in context.screen.areas:
+                    if area.type in ('VIEW_3D', 'DOPESHEET_EDITOR', 'GRAPH_EDITOR'):
+                        area.tag_redraw()
         return {'FINISHED'}
 
 
@@ -2408,8 +2667,7 @@ def build_export_payload_json(context, head, owner, compact=False):
     def read_bone_transforms(rig_obj, bone_name, master_bone_name=None):
         if not inc_transforms or rig_obj is None:
             return []
-        _, head_size = shader_setup._head_local_bounds(head)
-        head_scale = max(head_size.x, head_size.z, 0.5)
+        head_scale = rig_resolver.compute_head_frame(head, owner).head_scale
 
         def _has_active_lookat(bn):
             if not bn or bn not in rig_obj.pose.bones:
@@ -3565,6 +3823,22 @@ class RBXFA_OT_ModifyExtraLayers(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class RBXFA_OT_SetLookAtInfluence(bpy.types.Operator):
+    bl_idname = "rbxfa.set_lookat_influence"
+    bl_label = "Set 3D Look-At Influence"
+    bl_description = "Set 3D Look-At Influence (0 = Free Manual, 1 = Target Lock) and auto-keyframe as CONSTANT when Auto-Key is ON"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    value: bpy.props.FloatProperty(name="Value", default=1.0, min=0.0, max=1.0)
+
+    def execute(self, context):
+        head, owner = face_library.resolve_target_rig(context)
+        if head is None or owner is None or not head.get("rbx_face_setup"):
+            return {'CANCELLED'}
+        owner.rbx_lookat_influence = float(self.value)
+        return {'FINISHED'}
+
+
 class RBXFA_OT_SelectLookAtTarget(bpy.types.Operator):
     bl_idname = "rbxfa.select_lookat_target"
     bl_label = "Select 3D Look-At Target"
@@ -3948,8 +4222,47 @@ class RBXFA_OT_ClearIdleLoop(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class RBXFA_OT_ClearRigOverride(bpy.types.Operator):
+    bl_idname = "rbxfa.clear_rig_override"
+    bl_label = "Reset Rig Override"
+    bl_description = "Clear manual Head Mesh / Head Bone override and return to automatic detection"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        targets = set()
+        if context.active_object is not None:
+            targets.add(context.active_object)
+        head, owner = face_library.resolve_target_rig(context)
+        if head is not None:
+            targets.add(head)
+        if owner is not None:
+            targets.add(owner)
+        for obj in targets:
+            if hasattr(obj, "rbx_override_head"):
+                obj.rbx_override_head = None
+            if hasattr(obj, "rbx_override_bone"):
+                obj.rbx_override_bone = ""
+        self.report({'INFO'}, i18n.t("rig_override_cleared", context))
+        return {'FINISHED'}
+
+
+class RBXFA_OT_CopyRigDiagnostic(bpy.types.Operator):
+    bl_idname = "rbxfa.copy_rig_diagnostic"
+    bl_label = "Copy Rig Diagnostic"
+    bl_description = "Copy technical rig & head-frame diagnostic summary to clipboard for debugging"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        report = rig_resolver.format_rig_diagnostic(context)
+        context.window_manager.clipboard = report
+        self.report({'INFO'}, i18n.t("rig_diag_copied", context))
+        return {'FINISHED'}
+
+
 CLASSES = (
     RBXFA_OT_SetupHead,
+    RBXFA_OT_ClearRigOverride,
+    RBXFA_OT_CopyRigDiagnostic,
     RBXFA_OT_SetLayerSwitch,
     RBXFA_OT_SelectSlot,
     RBXFA_OT_ToggleSelectPng,
@@ -3962,6 +4275,7 @@ CLASSES = (
     RBXFA_OT_CopyPngToKindAndSelect,
     RBXFA_OT_OpenPickerPopup,
     RBXFA_OT_ModifyExtraLayers,
+    RBXFA_OT_SetLookAtInfluence,
     RBXFA_OT_SelectLookAtTarget,
     RBXFA_OT_SnapLookAtToCamera,
     RBXFA_OT_UnlockLookAtCamera,

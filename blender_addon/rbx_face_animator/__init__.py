@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Kanır RBX Face Animator",
     "author": "Kanır (ZXKANIRXZ)",
-    "version": (3, 18, 5),
+    "version": (3, 19, 0),
     "blender": (4, 2, 0),
     "location": "View3D > N-Panel > Kanır Face",
     "description": "360° seam-free 2D face animator for Roblox rigs with Eye/Pupil/Mouth/Extra Control Rigs, Presets & Catalogs",
@@ -12,7 +12,7 @@ import bpy
 from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 
-from . import face_library, i18n, operators, presets, shader_setup, ui_panel
+from . import face_library, i18n, operators, presets, rig_resolver, shader_setup, ui_panel
 
 class RBXFA_IdleStepItem(bpy.types.PropertyGroup):
     slot: IntProperty(
@@ -42,7 +42,20 @@ def _on_lookat_influence_update(self, context):
     # Lightweight update only: NEVER rebuild drivers/constraints here or keyframed values snap back!
     # When user drops Influence to 0.0, hold the current Look-At pose on the bone (and keyframe it
     # if Auto-Key is ON or the rig/influence already has keyframes) so it never snaps back!
+    # When Auto-Key is ON, automatically insert a CONSTANT keyframe on rbx_lookat_influence.
+    global _in_lookat_influence_guard
+    if _in_lookat_influence_guard:
+        return
+    _in_lookat_influence_guard = True
     try:
+        scene = getattr(context, "scene", None) if context else None
+        cur_frame = int(scene.frame_current) if scene is not None else 1
+        autokey = bool(
+            scene is not None and (
+                getattr(scene, "rbx_face_autokey", False)
+                or getattr(scene.tool_settings, "use_keyframe_insert_auto", False)
+            )
+        )
         if float(getattr(self, "rbx_lookat_influence", 1.0)) <= 0.001 and bool(getattr(self, "rbx_lookat_enabled", False)):
             head = self if self.get("rbx_face_setup") else getattr(self, "rbx_ref_head", None)
             if head is None and context is not None:
@@ -52,14 +65,6 @@ def _on_lookat_influence_update(self, context):
             if head is None and context is not None and context.scene is not None:
                 head = face_library._find_head_for_armature(self, context.scene)
             if head is not None:
-                scene = getattr(context, "scene", None) if context else None
-                cur_frame = int(scene.frame_current) if scene is not None else 1
-                autokey = bool(
-                    scene is not None and (
-                        getattr(scene, "rbx_face_autokey", False)
-                        or getattr(scene.tool_settings, "use_keyframe_insert_auto", False)
-                    )
-                )
                 has_infl_keys = any(
                     fc.data_path == "rbx_lookat_influence" and len(fc.keyframe_points) > 0
                     for fc in operators.iter_object_fcurves(self)
@@ -85,9 +90,13 @@ def _on_lookat_influence_update(self, context):
                     frame=cur_frame,
                     record_auto_bake=True,
                 )
+        if autokey and bool(getattr(self, "rbx_lookat_enabled", False)):
+            operators.insert_prop_keyframe(self, "rbx_lookat_influence", cur_frame, 'CONSTANT')
         self.update_tag()
     except Exception:
         pass
+    finally:
+        _in_lookat_influence_guard = False
     if context is not None and getattr(context, "screen", None):
         for area in context.screen.areas:
             if area.type == 'VIEW_3D':
@@ -101,6 +110,7 @@ _in_constant_guard = False
 _in_mode_update = False
 _in_dual_eyes_guard = False
 _in_layer_switch_guard = False
+_in_lookat_influence_guard = False
 
 
 def _get_setup_mode_items(self, context):
@@ -421,6 +431,7 @@ def _on_obj_dual_eyes_update(self, context):
                 finally:
                     _in_constant_guard = False
             operators.insert_prop_keyframe(self, "rbx_face_dual_eyes", scene.frame_current, 'CONSTANT')
+            operators.keyframe_switch_slots(self, scene.frame_current, scene.frame_start)
 
         if not _in_constant_guard:
             _in_constant_guard = True
@@ -448,8 +459,7 @@ def _on_limit_toggle_update(self, context):
         shader_setup.apply_rig_bone_limits(rig_obj, head, roblox_limit_enabled=lim_on, driver_owner=self)
         if lim_on:
             # Snap any bone currently outside the red front-face boundary right back inside!
-            _, size = shader_setup._head_local_bounds(head)
-            head_scale = max(size.x, size.z, 0.5)
+            head_scale = rig_resolver.compute_head_frame(head, self).head_scale
             mx = head_scale * shader_setup.ROBLOX_LIMIT_X_FACTOR
             my = head_scale * shader_setup.ROBLOX_LIMIT_Y_FACTOR
             for bname in ("Face_Ctrl", "Eye_Ctrl", "LeftEye_Ctrl", "RightEye_Ctrl", "Pupil_Ctrl", "LeftPupil_Ctrl", "RightPupil_Ctrl", "Mouth_Ctrl"):
@@ -615,15 +625,37 @@ def _on_lang_update(self, context):
             area.tag_redraw()
 
 
+def _on_tree_state_update(self, context):
+    operators.save_gallery_state(self)
+    if context and context.screen:
+        for area in context.screen.areas:
+            area.tag_redraw()
+
+
+def _on_autokey_update(self, context):
+    if getattr(self, "rbx_face_autokey", False):
+        operators.ensure_face_autokey_keyingset(self, enable_blender_autokey=True)
+    if context and context.screen:
+        for area in context.screen.areas:
+            area.tag_redraw()
+
+
 @persistent
 def _rbxfa_depsgraph_handler(scene, depsgraph=None):
-    """Automatically convert any newly keyed discrete face slot/switch keyframes (e.g. via 'I') to CONSTANT."""
+    """Automatically convert any newly keyed discrete face slot/switch keyframes (e.g. via 'I') to CONSTANT,
+    and upgrade restrictive LocRot keying sets to LocRotScale whenever a FaceRig is being animated."""
     global _in_constant_guard
     if _in_constant_guard:
         return
     _in_constant_guard = True
     try:
         operators.enforce_constant_slot_keyframes()
+        # Guard against community rigs (e.g. Aeresei R6) shipping with 'LocRot' keying set that drops Scale keys
+        ctx = getattr(bpy, "context", None)
+        vl = getattr(ctx, "view_layer", None) if ctx else None
+        act = vl.objects.active if vl else None
+        if act is not None and act.type == 'ARMATURE' and (act.get("rbx_facerig_head") or act.name.startswith("RBX_FaceRig_")):
+            operators.ensure_face_autokey_keyingset(scene, enable_blender_autokey=False)
     except Exception:
         pass
     finally:
@@ -912,8 +944,9 @@ def register():
     )
     bpy.types.Scene.rbx_face_autokey = BoolProperty(
         name="Auto-Key",
-        description="Automatically insert Constant keyframes at the current frame when selecting expressions",
-        default=False,
+        description="Automatically insert Constant expression keyframes and Location/Rotation/Scale bone keyframes",
+        default=True,
+        update=_on_autokey_update,
     )
     bpy.types.Scene.rbx_thumb_bg_mode = EnumProperty(
         name="Preview Background",
@@ -1042,6 +1075,20 @@ def register():
     bpy.types.Scene.rbx_ui_sec_lookat = BoolProperty(name="3D Look-At", default=False)
     bpy.types.Scene.rbx_ui_sec_idle = BoolProperty(name="Idle Sequencer", default=True)
     bpy.types.Scene.rbx_ui_sec_tools = BoolProperty(name="Tools", default=True)
+    bpy.types.Scene.rbx_ui_sec_override = BoolProperty(name="Custom Rig Override", default=False)
+
+    # --- Optional Manual Custom Rig Override (per-object fallback for non-standard rigs) ---
+    bpy.types.Object.rbx_override_head = PointerProperty(
+        name="Head Mesh Override",
+        description="Optional manual Head mesh selection for custom rigs that cannot be auto-detected",
+        type=bpy.types.Object,
+        poll=lambda self, obj: obj is not None and obj.type == 'MESH',
+    )
+    bpy.types.Object.rbx_override_bone = StringProperty(
+        name="Head Bone Override",
+        description="Optional manual Head bone name inside the driving Armature (leave empty for Auto)",
+        default="",
+    )
 
     # --- 3D Look-At Constraint properties (per-character on owner) ---
     bpy.types.Object.rbx_lookat_enabled = BoolProperty(
@@ -1119,12 +1166,18 @@ def register():
     bpy.types.Scene.rbx_idle_apply_eye = BoolProperty(name="Apply Eye Sequence", default=True)
     bpy.types.Scene.rbx_idle_apply_mouth = BoolProperty(name="Apply Mouth Sequence", default=True)
 
-    # --- Reddit-style Collapsible Catalog Tree state ---
-    bpy.types.Scene.rbx_tree_open_face = BoolProperty(name="Faces", default=True)
-    bpy.types.Scene.rbx_tree_open_eye = BoolProperty(name="Eyes", default=True)
-    bpy.types.Scene.rbx_tree_open_mouth = BoolProperty(name="Mouths", default=True)
-    bpy.types.Scene.rbx_tree_open_extra = BoolProperty(name="Extras / FX", default=True)
-    bpy.types.Scene.rbx_tree_open_pack = BoolProperty(name="Packs", default=False)
+    # --- Reddit-style Collapsible Catalog Tree state (persisted across popups & restarts) ---
+    bpy.types.Scene.rbx_tree_remember_last = BoolProperty(
+        name="Remember Last Folder",
+        description="Always reopen Face Gallery at the last clicked folder/page and remember open/closed tree branches",
+        default=True,
+        update=_on_tree_state_update,
+    )
+    bpy.types.Scene.rbx_tree_open_face = BoolProperty(name="Faces", default=True, update=_on_tree_state_update)
+    bpy.types.Scene.rbx_tree_open_eye = BoolProperty(name="Eyes", default=True, update=_on_tree_state_update)
+    bpy.types.Scene.rbx_tree_open_mouth = BoolProperty(name="Mouths", default=True, update=_on_tree_state_update)
+    bpy.types.Scene.rbx_tree_open_extra = BoolProperty(name="Extras / FX", default=True, update=_on_tree_state_update)
+    bpy.types.Scene.rbx_tree_open_pack = BoolProperty(name="Packs", default=False, update=_on_tree_state_update)
     bpy.types.Scene.rbx_tree_open_paths = StringProperty(name="Open Subfolder Paths (JSON)", default="[]")
     bpy.types.Scene.rbx_tree_browse_kind = StringProperty(name="Browse Kind", default="FACE")
     bpy.types.Scene.rbx_tree_browse_cat = StringProperty(name="Browse Catalog", default="__ALL__")
@@ -1152,10 +1205,11 @@ def unregister():
         "rbx_tree_drag_path", "rbx_tree_browse_cat", "rbx_tree_browse_kind",
         "rbx_tree_open_paths",
         "rbx_tree_open_pack", "rbx_tree_open_extra", "rbx_tree_open_mouth", "rbx_tree_open_eye", "rbx_tree_open_face",
+        "rbx_tree_remember_last",
         "rbx_idle_apply_mouth", "rbx_idle_apply_eye", "rbx_idle_loop_fill", "rbx_idle_use_timeline",
         "rbx_idle_end_frame", "rbx_idle_start_frame", "rbx_idle_mouth_order", "rbx_idle_eye_order",
         "rbx_idle_mouth_steps", "rbx_idle_eye_steps",
-        "rbx_ui_sec_tools", "rbx_ui_sec_idle", "rbx_ui_sec_lookat", "rbx_ui_sec_rig", "rbx_ui_sec_setup", "rbx_ui_sec_lang",
+        "rbx_ui_sec_override", "rbx_ui_sec_tools", "rbx_ui_sec_idle", "rbx_ui_sec_lookat", "rbx_ui_sec_rig", "rbx_ui_sec_setup", "rbx_ui_sec_lang",
         "rbx_blink_hide_pupil", "rbx_blink_right_slot", "rbx_blink_left_slot", "rbx_blink_eye_slot",
         "rbx_blink_duration_frames", "rbx_blink_random_sec", "rbx_blink_interval_sec",
         "rbx_blink_use_end_frame", "rbx_blink_end_frame", "rbx_blink_start_frame", "rbx_ui_tab",
@@ -1168,6 +1222,7 @@ def unregister():
             delattr(bpy.types.Scene, prop)
 
     for prop in (
+        "rbx_override_bone", "rbx_override_head",
         "rbx_ref_lookat", "rbx_ref_facerig", "rbx_ref_owner", "rbx_ref_head",
         "rbx_lookat_range_y", "rbx_lookat_range_x", "rbx_lookat_influence", "rbx_lookat_channel", "rbx_lookat_enabled",
         "rbx_face_show_bounds", "rbx_face_limit_enabled", "rbx_face_extra_enabled", "rbx_extra_layer_count",

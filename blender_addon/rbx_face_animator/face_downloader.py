@@ -274,6 +274,8 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
 
 
 def main():
+    import socket
+    import threading
     print("============================================================")
     print("  RBX Facepack Exporter - Local Studio Bridge")
     print("  Status: Ready (waiting for Roblox Studio export...)")
@@ -281,11 +283,31 @@ def main():
     print("  Press Ctrl+C or close this window to stop.")
     print("============================================================\n")
     socketserver.TCPServer.allow_reuse_address = True
+
+    class _TCPServerV6(socketserver.TCPServer):
+        address_family = socket.AF_INET6
+        allow_reuse_address = True
+
+    httpd_v6 = None
+    try:
+        httpd_v6 = _TCPServerV6(("::1", PORT), BridgeHandler)
+        t6 = threading.Thread(target=httpd_v6.serve_forever, daemon=True)
+        t6.start()
+    except Exception:
+        httpd_v6 = None
+
     with socketserver.TCPServer(("127.0.0.1", PORT), BridgeHandler) as httpd:
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
             print("\nStopped.")
+        finally:
+            if httpd_v6 is not None:
+                try:
+                    httpd_v6.shutdown()
+                    httpd_v6.server_close()
+                except Exception:
+                    pass
 
 
 if __name__ == "__main__":

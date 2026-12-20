@@ -5,9 +5,9 @@
 <h1 align="center">Kanır RBX Face Animator &amp; Kanır RBX Face Importer</h1>
 
 <p align="center">
-  <strong>Blender Add-on <code>v3.18.5</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
-  <strong>Roblox Studio Plugin <code>v5.16</code></strong> &nbsp;·&nbsp;
-  <strong>Runtime <code>RBXFacePlayer v4.13</code></strong>
+  <strong>Blender Add-on <code>v3.19.0</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
+  <strong>Roblox Studio Plugin <code>v5.17</code></strong> &nbsp;·&nbsp;
+  <strong>Runtime <code>RBXFacePlayer v4.14</code></strong>
 </p>
 
 <p align="center">
@@ -85,24 +85,24 @@ Left: **Blender Viewport** · Right: **Roblox Studio** *(real-time playback, zer
   <img src="docs/media/banners/features.webp" width="100%" alt="Features" />
 </p>
 
-### Blender Add-on (`v3.18.5` · `kanir_rbx_face_animator`)
-- **Non-Destructive R6 & R15 Rigging:** Never touches your body Armature keyframes; auto-detects `FRONT` orientation and works cleanly alongside `rbxmonkey` / Roblox Blender rigs.
-- **Graph Editor Curve & Constraint-Accurate Export:** Automatically bakes non-linear Graph Editor curves (**Bezier / Ease, Bounce, Elastic, Back, Constant/Stepped**, and active **F-Curve modifiers** like Noise) with smart error-bounded thinning and post-constraint limit clamping so Blender and Studio match 1:1.
-- **3D Look-At Target:** Constraint-based `RBX_LookTarget` sphere so eyes & pupils naturally track any 3D point or camera, with `CONSTANT` Influence hold, `CONSTANT` Lock/Unlock Camera, and 1:1 export to Studio.
-- **Auto-Blink (with Pupil Hide) & Idle Face Loop:** Generate natural blinks across any frame range (automatically hides pupils during blinks in Hybrid/Pupil Eye mode) or build custom-order Idle Face Loops for Eyes and Mouth.
+### Blender Add-on (`v3.19.0` · `kanir_rbx_face_animator`)
+- **Universal R6, R15 &amp; IK/FK Rigging (`rig_resolver.py`):** Non-destructive setup that never touches your body Armature keyframes. Auto-detects `FRONT` orientation, dual-armature &amp; IK/FK community rigs (**Aeresei R6 V2.5**, **MrXen0 R15 v1.2**, `rbxmonkey`, and standard Roblox rigs), hides baked head faces automatically, keeps pose-invariant scale during flips/headstands, and includes a manual **Custom Rig Override** picker.
+- **Graph Editor Curve &amp; Constraint-Accurate Export:** Automatically bakes non-linear Graph Editor curves (**Bezier / Ease, Bounce, Elastic, Back, Constant/Stepped**, and active **F-Curve modifiers** like Noise) with smart error-bounded thinning and post-constraint limit clamping so Blender and Studio match 1:1.
+- **3D Look-At Target:** Constraint-based `RBX_LookTarget` sphere so eyes &amp; pupils naturally track any 3D point or camera, with `CONSTANT` auto-keyed Influence + quick **`0` / `1`** toggle buttons, `CONSTANT` Lock/Unlock Camera, and 1:1 export to Studio.
+- **Smart Auto-Key, Auto-Blink &amp; Idle Face Loop:** Auto-Key starts ON with `LocRotScale` keying protection, automatically anchors `CONSTANT` expression slots on mode/Dual-Eye switches, and auto-switches `Solid`/`Wireframe` viewports to `Material Preview`. Also generates natural Auto-Blinks (with Pupil Hide) and custom-order Idle Loops.
 - **Expression Presets:** Save, load, and share versioned expression preset codes with instant frame-accurate keyframing.
-- **Nested Folder Catalog Gallery (60 FPS):** Reddit/YouTube-style collapsible folder tree supporting unlimited nested subfolders inside `faces/`, `eyes/`, `mouths/`, `extras/`, and `pack/`, with Pick-Up & Drop moving (`GRIP`) and custom thumbnail backgrounds.
+- **Nested Folder Catalog Gallery:** Collapsible folder tree supporting unlimited nested subfolders inside `faces/`, `eyes/`, `mouths/`, `extras/`, and `pack/`, with persistent tree state &amp; **`Remember Last`**, Pick-Up &amp; Drop moving (`GRIP`), and a Thumbnail Background Switcher.
 - **Multi-Character Isolation:** Native `PointerProperty` scene-wide one-click isolation so duplicated rigs (`Duplicate Collection`, `Shift+D`, `Ctrl+C/V`) never conflict.
 - **Bilingual UI:** Switch between **English** and **Turkish** anytime inside the panel.
 
 ![Blender Face Rig Preview](docs/images/blender_face_rig.png)
 
-### Roblox Studio Plugin (`v5.16` · `KanirRBXFaceStudio.rbxmx` · `RBXFacePlayer v4.13`)
-- **1:1 Blender ↔ Studio Parity (R6 & R15):** Supports both classic `SpecialMesh` heads and modern R15 `MeshPart` heads with calibrated scale, orbit radius, and depth ordering.
-- **Live Preview, Preload & Video-Style Scrubber:** Real-time top status strip (`Rig` · `JSON` · `Body`), automatic `Decal` preloading with progress bar, frame-by-frame stepping (`-1F` / `+1F`), unlimited JSON length (chunked storage), and one-click **`↺ Reset Rig & Face`**.
+### Roblox Studio Plugin (`v5.17` · `KanirRBXFaceStudio.rbxmx` · `RBXFacePlayer v4.14`)
+- **1:1 Blender ↔ Studio Parity (R6 &amp; R15):** Supports both classic `SpecialMesh` heads and modern R15 `MeshPart` heads with calibrated scale, orbit radius, depth ordering, and clean Dual-Eyes / Pupil isolation.
+- **Live Preview, Preload &amp; Video-Style Scrubber:** Real-time top status strip (`Rig` · `JSON` · `Body`), automatic `Decal` preloading with progress bar, frame-by-frame stepping (`-1F` / `+1F`), unlimited JSON length (chunked storage), and full one-click **`↺ Reset Rig & Face`**.
 - **Unified Cutscene Packs (`ReplicatedStorage.RBXCutscenes`):** Bundles Body `KeyframeSequence`, Blender `FaceData`, preloaded `FaceAssets`, and a ready-to-use `Play` module into a single folder — works immediately in Studio Playtest (`F5`) even before publishing the body animation.
-- **Eclipse Animator Integration:** Injects both R6 & R15 Motor6D motion and `EclipseProperties` (`Texture` + `OrigFace_Hide`) directly into Eclipse Animator saves, or pulls Eclipse animations into a Cutscene Pack.
-- **Built-in Facepack PNG Exporter (Tab 2):** Exports Studio Decal facepacks to transparent `name_id.png` files via a local `127.0.0.1` bridge, with an optional **Keep Subfolders** toggle (off by default so PNGs save cleanly into your chosen folder).
+- **Eclipse Animator Integration:** Injects both R6 &amp; R15 Motor6D motion and `EclipseProperties` (`Texture` + `OrigFace_Hide`) directly into Eclipse Animator saves, or pulls Eclipse animations into a Cutscene Pack.
+- **Built-in Facepack PNG Exporter (Tab 2):** Exports Studio Decal facepacks to transparent `Name_AssetID.png` files via a local `localhost:28765` dual-stack bridge (Creator Store HTTP compatible), with an optional **Keep Subfolders** toggle.
 
 ![Eclipse Animator Face Timeline](docs/images/eclipse_face_animation.jpg)
 
