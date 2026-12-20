@@ -326,7 +326,7 @@ Tools, rigs, and face packs built by the Roblox community that work alongside **
 - **[RBXMonkey — Blender Animations](https://create.roblox.com/store/asset/16708835782/RBXMonkey-Blender-Animations)** *(by **Cautioned** · [GitHub](https://github.com/Cautioned/Blender-Animations-Plugin) · [Original DevForum Thread](https://devforum.roblox.com/t/blender-rig-exporter-animation-importer/34729))* — **Body Rig &amp; Animation Bridge:** Export R6/R15 characters to Blender and import body `KeyframeSequence` animations back into Studio, then pair them with **Kanır RBX Face Animator** for synchronized body + face cutscenes.
 
 ### Tested IK/FK Blender Rigs *(download separately from their creators)*
-- **[Aeresei R6 IK + FK Blender Rig (V2.5)](https://devforum.roblox.com/t/r6-ik-fk-blender-rig-v2-5/2897914)** *(by **Aeresei** · MIT)* — Auto-detected dual-armature support (`Head_MBlocky` + `InternalArmature`), hides the baked head face without affecting torso/limb materials, and keeps `RigUtilities.py` working.
+- **[Aeresei R6 IK + FK Blender Rig (V2.5)](https://devforum.roblox.com/t/r6-ik-fk-blender-rig-v222/3586405)** *(by **Aeresei** · MIT)* — Auto-detected dual-armature support (`Head_MBlocky` + `InternalArmature`), hides the baked head face without affecting torso/limb materials, and keeps `RigUtilities.py` working.
 - **[MrXen0 R15 Rig for Blender 4.0+ (v1.2)](https://mrxen0.gumroad.com/l/xrdqsb)** *(by **MrXen0**)* — Auto-detected R15 rig binding, pose-invariant face scale during flips/headstands, and automatic baked face hiding.
 - **Standard Roblox &amp; `rbxmonkey` R6 / R15 Rigs** — Supported out-of-the-box with automatic `FRONT` detection, plus a manual **Custom Rig Override** picker for any custom rig hierarchy.
 
