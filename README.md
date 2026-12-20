@@ -237,6 +237,11 @@ Step-by-step walkthrough for exporting any Roblox Toolbox Decal Facepack into tr
 
 > **[Open Step-by-Step Web Guide (`docs/PNG_EXPORT_GUIDE.md`)](docs/PNG_EXPORT_GUIDE.md)** &nbsp;·&nbsp; **[View / Download PDF (5 Slides · 1.0 MB)](docs/Kanir_PNG_Exporter_Guide.pdf)**
 
+### 3. Eclipse Animator Integration Guide — Face + Body Timeline (8 Slides)
+Step-by-step workflow for injecting Blender `Motor6D` face transforms &amp; `FACEDECAL` texture swaps into **Eclipse Animator**, matching Timeline FPS, and importing `rbxmonkey` body animations.
+
+> **[Open Step-by-Step Web Guide (`docs/ECLIPSE_GUIDE.md`)](docs/ECLIPSE_GUIDE.md)** &nbsp;·&nbsp; **[View / Download PDF (8 Slides · 1.7 MB)](docs/Kanir_Eclipse_Animator_Guide.pdf)**
+
 Click any slide below to view it full-size:
 
 <table>
