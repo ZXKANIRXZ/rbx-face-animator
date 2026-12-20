@@ -72,6 +72,13 @@ Left: **Blender Viewport** · Right: **Roblox Studio** *(real-time playback, zer
   <sub><a href="docs/media/compare/compare_r6_ik_fk.mp4">Download HD MP4 (1440×720 · 30fps)</a></sub>
 </p>
 
+### R15 IK/FK Rig — All Modes &amp; Transforms (`MrXen0 R15 v1.2`)
+<p align="center">
+  <img src="docs/media/compare/compare_r15_ik_fk.webp" width="100%" alt="Blender vs Roblox Studio 1:1 Comparison — R15 IK/FK Rig All Modes" />
+  <br />
+  <sub><a href="docs/media/compare/compare_r15_ik_fk.mp4">Download HD MP4 (1440×720 · 30fps)</a></sub>
+</p>
+
 ---
 
 <p align="center">
