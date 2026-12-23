@@ -22,8 +22,29 @@ desktop.ini
 backups/
 _thumb_cache/
 
+# Local personal PNG face libraries & presets (never tracked in git)
+faces/
+eyes/
+mouths/
+extras/
+presets/
+examples/
+blender_addon/rbx_face_animator/faces/
+blender_addon/rbx_face_animator/eyes/
+blender_addon/rbx_face_animator/mouths/
+blender_addon/rbx_face_animator/extras/
+blender_addon/rbx_face_animator/presets/
+blender_addon/rbx_face_animator/pack/
+
+# Legacy local-only helper files
+roblox_studio_plugin/START_EXPORTER.bat
+roblox_studio_plugin/INSTALL_TO_STUDIO.bat
+roblox_studio_plugin/RBXFaceExporter.lua
+roblox_studio_plugin/face_downloader.py
+
 # Internal dev / QA notes (kept local only)
 docs/WORKING_REFERENCE.md
 docs/ROADMAP.md
 docs/TEST_CHECKLIST.md
 docs/DEVFORUM_POST.md
+docs/DEVFORUM_REPLY.md

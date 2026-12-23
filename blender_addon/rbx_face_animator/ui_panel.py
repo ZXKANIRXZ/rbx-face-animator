@@ -1,7 +1,7 @@
 import bpy
 from bpy.props import StringProperty
 
-from . import face_library, i18n, operators, shader_setup
+from . import face_library, i18n, live_bridge, operators, shader_setup
 
 
 class RBXFA_Preferences(bpy.types.AddonPreferences):
@@ -124,6 +124,29 @@ def _draw_collapsible_box(layout, scene, prop_name, title, icon='NONE'):
     return box, is_open
 
 
+def _draw_live_bridge_box(layout, tr):
+    """Draw the Kanır Live Studio Bridge (127.0.0.1:28766) control & RBXMonkey detection status."""
+    lbox = layout.box()
+    lbox.label(text=tr("live_bridge_title"), icon='LINKED')
+    rbxm_ok, _rbxm_mod, _rbxm_run = live_bridge.detect_rbxmonkey()
+    lbox.label(
+        text=tr("live_bridge_rbxm_ok") if rbxm_ok else tr("live_bridge_rbxm_missing"),
+        icon='CHECKMARK' if rbxm_ok else 'INFO',
+    )
+    lrow = lbox.row(align=True)
+    lrow.scale_y = 1.3
+    running = live_bridge.is_running()
+    lrow.operator(
+        "rbxfa.toggle_live_bridge",
+        text=tr("live_bridge_stop") if running else tr("live_bridge_start"),
+        icon='PAUSE' if running else 'PLAY',
+        depress=running,
+    )
+    st = live_bridge.get_last_status()
+    if running and st:
+        lbox.label(text=st, icon='RADIOBUT_ON')
+
+
 def _draw_png_bridge_box(layout, tr):
     """Draw the Studio PNG Exporter Bridge control & live console (works with or without a rig)."""
     br_box = layout.box()
@@ -162,11 +185,62 @@ def _draw_png_bridge_box(layout, tr):
 
 
 class RBXFA_PT_MainPanel(bpy.types.Panel):
-    bl_label = "Kanır RBX Face Animator v3.19.0"
+    bl_label = "Kanır RBX Face Animator v3.26.0"
     bl_idname = "RBXFA_PT_main_panel"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Kanır Face"
+
+    def _draw_settings_page(self, layout, context, scene, head, owner, tr):
+        # 1. Language Selector (moved into Settings!)
+        lbox = layout.box()
+        lbox.label(text=tr("sec_lang"), icon='WORLD')
+        lrow = lbox.row(align=True)
+        lrow.scale_y = 1.2
+        lrow.prop(scene, "rbx_face_lang", expand=True)
+
+        # 2. One-Click Full Stress-Test Animation Generator
+        tbox = layout.box()
+        tbox.label(text=tr("test_gen_title"), icon='SHADERFX')
+        tbox.label(text=tr("test_gen_desc"), icon='INFO')
+
+        ord_row = tbox.row(align=True)
+        ord_row.label(text=tr("test_order_lbl"))
+        ord_row.prop(scene, "rbx_test_order_mode", expand=True)
+
+        tbox.prop(scene, "rbx_test_step_frames", text=tr("test_step_frames"), slider=True)
+        tbox.prop(scene, "rbx_test_use_packs", text=tr("test_use_packs"))
+        tbox.prop(scene, "rbx_test_include_motion", text=tr("test_inc_motion"))
+        tbox.prop(scene, "rbx_test_include_orbit", text=tr("test_inc_orbit"))
+        tbox.prop(scene, "rbx_test_include_extra", text=tr("test_inc_extra"))
+        if getattr(scene, "rbx_test_include_extra", True):
+            tbox.prop(scene, "rbx_test_extra_layers", text=tr("test_extra_layers"), slider=True)
+
+        gen_col = tbox.column(align=True)
+        gen_col.enabled = (head is not None and owner is not None)
+        gen_row = gen_col.row(align=True)
+        gen_row.scale_y = 1.4
+        gen_row.operator("rbxfa.generate_full_test_anim", text=tr("test_gen_btn"), icon='PLAY')
+
+        act_row = gen_col.row(align=True)
+        act_row.scale_y = 1.15
+        act_row.operator("rbxfa.clear_full_test_anim", text=tr("test_clear_btn"), icon='TRASH')
+        copy_sub = act_row.row(align=True)
+        copy_sub.enabled = not bool(getattr(scene, "rbx_export_busy", False))
+        copy_sub.operator("rbxfa.copy_keyframes_clipboard", text=tr("copy_studio"), icon='COPYDOWN')
+
+        if getattr(scene, "rbx_export_busy", False):
+            pbox = tbox.box()
+            pbox.label(text=getattr(scene, "rbx_export_status", "") or tr("export_baking"), icon='TIME')
+            prow = pbox.row()
+            prow.enabled = False
+            prow.prop(scene, "rbx_export_progress", text="", slider=True)
+
+        dbg_row = tbox.row(align=True)
+        dbg_row.operator("rbxfa.copy_diag_log", text=tr("copy_diag_log_btn"), icon='CONSOLE')
+
+        if head is None or owner is None:
+            tbox.label(text=tr("test_gen_no_rig"), icon='ERROR')
 
     def draw(self, context):
         layout = self.layout
@@ -176,12 +250,21 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
         head = binding.head_obj if binding else None
         owner = binding.owner_obj if binding else None
 
-        # --- IK-Helper-Style Top Language Toggle Row (TR | EN) ---
-        lang_row = layout.row(align=True)
-        lang_row.scale_y = 1.1
-        lang_row.prop(scene, "rbx_face_lang", expand=True)
-
         if head is None or owner is None:
+            is_settings_only = (scene.rbx_ui_tab == 'SETTINGS')
+            s_row = layout.row(align=True)
+            s_row.scale_y = 1.15
+            op_st = s_row.operator(
+                "rbxfa.set_ui_tab",
+                text=tr("settings_back_btn") if is_settings_only else tr("tab_settings"),
+                icon='BACK' if is_settings_only else 'PREFERENCES',
+                depress=is_settings_only,
+            )
+            op_st.tab = 'SETUP' if is_settings_only else 'SETTINGS'
+            if is_settings_only:
+                self._draw_settings_page(layout, context, scene, None, None, tr)
+                return
+
             box = layout.box()
             box.label(text=tr("no_char"), icon='INFO')
             box.label(text=tr("no_char_hint"))
@@ -212,6 +295,7 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
             p_row = f_box.row(align=True)
             p_row.operator("rbxfa.pick_library_folder", text=tr("pick_lib_folder"), icon='FILEBROWSER')
             p_row.operator("rbxfa.reset_library_folder", text="", icon='LOOP_BACK')
+            _draw_live_bridge_box(layout, tr)
             _draw_png_bridge_box(layout, tr)
             return
 
@@ -241,8 +325,11 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
             wrow.scale_y = 1.25
             wrow.operator("rbxfa.auto_fix_duplicated_rig", text=tr("dup_warn_btn"), icon='MOD_DATA_TRANSFER')
 
-        # --- IK-Helper-Style 2x2 Icon Page Switcher Grid ---
-        active_tab = scene.rbx_ui_tab if is_setup else 'SETUP'
+        # --- IK-Helper-Style 2x2 Icon Page Switcher Grid + Settings Bar ---
+        if scene.rbx_ui_tab == 'SETTINGS':
+            active_tab = 'SETTINGS'
+        else:
+            active_tab = scene.rbx_ui_tab if is_setup else 'SETUP'
         grid = layout.grid_flow(row_major=True, columns=2, even_columns=True, even_rows=True, align=True)
         grid.scale_y = 1.25
         for tab_id, label_key, icon_name in (
@@ -259,7 +346,24 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
             )
             op_t.tab = tab_id
 
+        set_row = layout.row(align=True)
+        set_row.scale_y = 1.15
+        op_set = set_row.operator(
+            "rbxfa.set_ui_tab",
+            text=tr("tab_settings"),
+            icon='PREFERENCES',
+            depress=(active_tab == 'SETTINGS'),
+        )
+        op_set.tab = 'SETTINGS'
+
         layout.separator(factor=0.4)
+
+        # =====================================================================
+        # PAGE 5: SETTINGS & AUTO FULL TEST GENERATOR
+        # =====================================================================
+        if active_tab == 'SETTINGS':
+            self._draw_settings_page(layout, context, scene, head, owner, tr)
+            return
 
         # =====================================================================
         # PAGE 3: RIG & SETUP
@@ -349,7 +453,8 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
                 r_fix.operator("rbxfa.auto_fix_duplicated_rig", text=tr("fix_dup_rig"), icon='MOD_DATA_TRANSFER')
                 r_fix.operator("rbxfa.save_original_face", text=tr("save_orig"), icon='EXPORT')
             else:
-                _draw_png_bridge_box(layout, tr)
+                _draw_live_bridge_box(layout, tr)
+            _draw_png_bridge_box(layout, tr)
             return
 
         # =====================================================================
@@ -546,11 +651,19 @@ class RBXFA_PT_MainPanel(bpy.types.Panel):
 
             r2 = exp_box.row(align=True)
             r2.scale_y = 1.35
+            r2.enabled = not bool(getattr(scene, "rbx_export_busy", False))
             r2.operator("rbxfa.copy_keyframes_clipboard", text=tr("copy_studio"), icon='COPYDOWN')
+            if getattr(scene, "rbx_export_busy", False):
+                pbox = exp_box.box()
+                pbox.label(text=getattr(scene, "rbx_export_status", "") or tr("export_baking"), icon='TIME')
+                prow = pbox.row()
+                prow.enabled = False
+                prow.prop(scene, "rbx_export_progress", text="", slider=True)
             r2b = exp_box.row(align=True)
             r2b.scale_y = 1.2
             r2b.operator("rbxfa.export_keyframes_json", text=tr("save_json"), icon='TEXT')
 
+            _draw_live_bridge_box(layout, tr)
             _draw_png_bridge_box(layout, tr)
             return
 

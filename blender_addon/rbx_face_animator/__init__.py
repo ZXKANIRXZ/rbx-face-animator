@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Kanır RBX Face Animator",
     "author": "Kanır (ZXKANIRXZ)",
-    "version": (3, 19, 0),
+    "version": (3, 28, 0),
     "blender": (4, 2, 0),
     "location": "View3D > N-Panel > Kanır Face",
     "description": "360° seam-free 2D face animator for Roblox rigs with Eye/Pupil/Mouth/Extra Control Rigs, Presets & Catalogs",
@@ -12,7 +12,7 @@ import bpy
 from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 
-from . import face_library, i18n, operators, presets, rig_resolver, shader_setup, ui_panel
+from . import face_library, i18n, live_bridge, operators, presets, rig_resolver, shader_setup, ui_panel
 
 class RBXFA_IdleStepItem(bpy.types.PropertyGroup):
     slot: IntProperty(
@@ -993,6 +993,27 @@ def register():
         description="Include control bone scale keyframes in export (when OFF, scale stays 1.0)",
         default=False,
     )
+    bpy.types.Scene.rbx_export_busy = BoolProperty(
+        name="Export Busy",
+        description="True while chunked JSON baking is running",
+        default=False,
+        options={'SKIP_SAVE'},
+    )
+    bpy.types.Scene.rbx_export_progress = FloatProperty(
+        name="Export Progress",
+        description="JSON baking progress percentage",
+        default=0.0,
+        min=0.0,
+        max=100.0,
+        subtype='PERCENTAGE',
+        options={'SKIP_SAVE'},
+    )
+    bpy.types.Scene.rbx_export_status = StringProperty(
+        name="Export Status",
+        description="Live status message while baking JSON",
+        default="",
+        options={'SKIP_SAVE'},
+    )
     # Collapsible UI sections & IK-Helper-style page tabs
     bpy.types.Scene.rbx_ui_tab = EnumProperty(
         name="Active Page",
@@ -1001,8 +1022,52 @@ def register():
             ('BLINK', "Auto-Blink", "Automatic blinking keyframe generator"),
             ('SETUP', "Rig & Setup", "Head setup, mode, display and library folders"),
             ('EXPORT', "Export", "Export to Kanır RBX Face Importer / JSON"),
+            ('SETTINGS', "Settings", "Language and automated full test animation tools"),
         ],
         default='FACE',
+    )
+    bpy.types.Scene.rbx_test_order_mode = EnumProperty(
+        name="Test Order",
+        description="Choose whether expressions are picked randomly or sequentially during the full test animation",
+        items=[
+            ('RANDOM', "Random", "Pick fresh random expressions from each catalog"),
+            ('SEQUENTIAL', "Sequential", "Walk through expressions in slot order (1, 2, 3...)"),
+        ],
+        default='RANDOM',
+    )
+    bpy.types.Scene.rbx_test_step_frames = IntProperty(
+        name="Step Frames",
+        description="Number of frames per animation beat in the generated full test animation",
+        default=12,
+        min=4,
+        max=60,
+    )
+    bpy.types.Scene.rbx_test_include_motion = BoolProperty(
+        name="Include Move/Rotate/Scale",
+        description="Animate position sliding, 2D roll rotation, and squash & stretch scaling on all control bones",
+        default=True,
+    )
+    bpy.types.Scene.rbx_test_include_orbit = BoolProperty(
+        name="Include 360° Head Orbit",
+        description="Sweep the face around the sides and back of the head (360° orbit) in addition to local front shifts",
+        default=True,
+    )
+    bpy.types.Scene.rbx_test_use_packs = BoolProperty(
+        name="Smart-Match Organized Packs",
+        description="Automatically pull matching Full Faces, Left/Right Dual Eyes, Pupil Backgrounds, Pupils, Mouths & FX from pack/",
+        default=True,
+    )
+    bpy.types.Scene.rbx_test_include_extra = BoolProperty(
+        name="Include Extra / FX",
+        description="Include a Multi-FX / Extra layer stage when Extra PNGs are available",
+        default=True,
+    )
+    bpy.types.Scene.rbx_test_extra_layers = IntProperty(
+        name="Multi-FX Layers",
+        description="Number of concurrent Extra / FX layers (1-3) to animate simultaneously in the Multi-FX stage",
+        default=3,
+        min=1,
+        max=3,
     )
     bpy.types.Scene.rbx_blink_start_frame = IntProperty(
         name="Start Frame",
@@ -1193,6 +1258,10 @@ def register():
 
 
 def unregister():
+    try:
+        live_bridge.stop_bridge()
+    except Exception:
+        pass
     if _rbxfa_depsgraph_handler in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_rbxfa_depsgraph_handler)
     if _rbxfa_frame_change_handler in bpy.app.handlers.frame_change_post:
@@ -1212,7 +1281,9 @@ def unregister():
         "rbx_ui_sec_override", "rbx_ui_sec_tools", "rbx_ui_sec_idle", "rbx_ui_sec_lookat", "rbx_ui_sec_rig", "rbx_ui_sec_setup", "rbx_ui_sec_lang",
         "rbx_blink_hide_pupil", "rbx_blink_right_slot", "rbx_blink_left_slot", "rbx_blink_eye_slot",
         "rbx_blink_duration_frames", "rbx_blink_random_sec", "rbx_blink_interval_sec",
+        "rbx_test_extra_layers", "rbx_test_include_extra", "rbx_test_use_packs", "rbx_test_include_orbit", "rbx_test_include_motion", "rbx_test_step_frames", "rbx_test_order_mode",
         "rbx_blink_use_end_frame", "rbx_blink_end_frame", "rbx_blink_start_frame", "rbx_ui_tab",
+        "rbx_export_status", "rbx_export_progress", "rbx_export_busy",
         "rbx_export_scale", "rbx_export_transforms", "rbx_export_extra", "rbx_export_mouth", "rbx_export_eye", "rbx_export_face",
         "rbx_thumb_bg_color", "rbx_thumb_bg_mode",
         "rbx_face_autokey", "rbx_extra_catalog", "rbx_mouth_catalog", "rbx_eye_catalog",

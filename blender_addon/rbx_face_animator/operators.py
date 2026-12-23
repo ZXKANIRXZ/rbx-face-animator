@@ -9,11 +9,44 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper
 
-from . import face_library, i18n, presets, rig_resolver, shader_setup
+from . import face_library, i18n, live_bridge, presets, rig_resolver, shader_setup
+
+_DIAG_LOG = deque(maxlen=80)
+
+
+def diag_log(tag, msg, level="INFO"):
+    """Record a compact timestamped diagnostic/error line to memory, driver_namespace, and Blender Console."""
+    ts = time.strftime("%H:%M:%S")
+    line = f"[{ts}] [{level}] [KanirFace:{tag}] {msg}"
+    _DIAG_LOG.append(line)
+    try:
+        bpy.app.driver_namespace["rbxfa_diag_log"] = list(_DIAG_LOG)
+    except Exception:
+        pass
+    print(line)
+    return line
+
+
+def get_diag_log_text():
+    return "\n".join(_DIAG_LOG)
+
+
+class RBXFA_OT_CopyDiagLog(bpy.types.Operator):
+    bl_idname = "rbxfa.copy_diag_log"
+    bl_label = "Copy Debug Log"
+    bl_description = "Copy recent Kanır RBX Face Animator diagnostic and error logs to clipboard"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        txt = get_diag_log_text() or "(No Kanır Face diagnostic logs recorded yet)"
+        context.window_manager.clipboard = txt
+        self.report({'INFO'}, i18n.t("diag_log_copied", context, count=len(_DIAG_LOG)))
+        return {'FINISHED'}
 
 
 def iter_object_fcurves(obj):
@@ -2554,18 +2587,41 @@ class RBXFA_OT_AutoFixDuplicatedRig(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def build_export_payload_json(context, head, owner, compact=False):
+def _create_export_bake_session(context, head, owner, target_fps=None):
+    """Prepare a 1-pass chunked bone-transform & keyframe bake session (zero UI freeze!).
+    If `target_fps` is provided and differs from scene FPS, resamples non-destructively
+    using Blender subframes while keeping exact animation duration and leaving the scene untouched."""
     scene = context.scene
-    fps = scene.render.fps / max(scene.render.fps_base, 1e-6)
+    src_fps = scene.render.fps / max(scene.render.fps_base, 1e-6)
+    out_fps = src_fps
+    resampled = False
+    if target_fps is not None:
+        try:
+            tf = float(target_fps)
+            if 1.0 <= tf <= 240.0 and abs(tf - src_fps) > 0.05:
+                out_fps = tf
+                resampled = True
+        except Exception:
+            pass
+    fps = out_fps
     frame_start = int(scene.frame_start)
     frame_end = int(scene.frame_end)
+    dur_sec = max(0.0, frame_end - frame_start) / src_fps
+    out_ticks = max(0, int(round(dur_sec * out_fps))) if resampled else max(0, frame_end - frame_start)
     mode = head.get("rbx_face_mode", 'FULL')
+
+    def _src_frame_to_out_tick(src_f):
+        if not resampled:
+            return max(0, int(round(src_f)) - frame_start)
+        t_s = max(0.0, (float(src_f) - frame_start) / src_fps)
+        return max(0, min(out_ticks, int(round(t_s * out_fps))))
 
     inc_face = bool(getattr(scene, "rbx_export_face", True))
     inc_eye = bool(getattr(scene, "rbx_export_eye", True))
     inc_mouth = bool(getattr(scene, "rbx_export_mouth", True))
     inc_transforms = bool(getattr(scene, "rbx_export_transforms", True))
     inc_scale = bool(getattr(scene, "rbx_export_scale", False))
+    inc_extra = bool(getattr(scene, "rbx_export_extra", True))
 
     def read_slot_track(prop_name, manifest_key, allow_pre_extrapolate=False):
         manifest = get_manifest_dict(head, manifest_key)
@@ -2605,16 +2661,27 @@ def build_export_payload_json(context, head, owner, compact=False):
         out = []
         last_slot = None
         for frame, slot in filtered:
+            tick = _src_frame_to_out_tick(frame)
+            if out and out[-1]["tick"] == tick:
+                # Multiple source frames collapsed to the same downsampled tick: keep latest slot
+                info = manifest.get(slot, {})
+                aid = info.get("asset_id", "")
+                out[-1]["slot"] = slot
+                out[-1]["name"] = info.get("name", f"Slot_{slot}")
+                out[-1]["filename"] = info.get("filename", "")
+                out[-1]["roblox_asset_id"] = aid
+                out[-1]["roblox_texture_url"] = f"rbxassetid://{aid}" if aid else ""
+                last_slot = slot
+                continue
             if out and slot == last_slot:
                 continue
             last_slot = slot
-            tick = max(0, frame - frame_start)
             info = manifest.get(slot, {})
             aid = info.get("asset_id", "")
             out.append({
-                "frame": frame,
+                "frame": frame_start + tick,
                 "tick": tick,
-                "time_sec": round(tick / fps, 4),
+                "time_sec": round(tick / out_fps, 4),
                 "slot": slot,
                 "name": info.get("name", f"Slot_{slot}"),
                 "filename": info.get("filename", ""),
@@ -2664,10 +2731,14 @@ def build_export_payload_json(context, head, owner, compact=False):
         out.append(samples[-1])
         return out
 
-    def read_bone_transforms(rig_obj, bone_name, master_bone_name=None):
-        if not inc_transforms or rig_obj is None:
-            return []
-        head_scale = rig_resolver.compute_head_frame(head, owner).head_scale
+    rig_obj = face_library.get_face_rig_object(head)
+    head_scale = rig_resolver.compute_head_frame(head, owner).head_scale
+    lim_x = shader_setup.ROBLOX_LIMIT_X_FACTOR
+    lim_y = shader_setup.ROBLOX_LIMIT_Y_FACTOR
+
+    def _plan_bone(bone_name, master_bone_name=None):
+        if not inc_transforms or rig_obj is None or rig_obj.type != 'ARMATURE' or bone_name not in rig_obj.pose.bones:
+            return None
 
         def _has_active_lookat(bn):
             if not bn or bn not in rig_obj.pose.bones:
@@ -2679,7 +2750,7 @@ def build_export_payload_json(context, head, owner, compact=False):
             _has_active_lookat(bone_name) or _has_active_lookat(master_bone_name)
         )
 
-        frames = set()
+        frames = set()  # stores output ticks [0..out_ticks] when resampled, or source frames [frame_start..frame_end]
         has_pre = False
         has_baked_curves = False
         target_bones = [bone_name]
@@ -2691,11 +2762,18 @@ def build_export_payload_json(context, head, owner, compact=False):
             valid_paths.add(f'pose.bones["{bn}"].rotation_euler')
             valid_paths.add(f'pose.bones["{bn}"].rotation_quaternion')
             valid_paths.add(f'pose.bones["{bn}"].scale')
+        def _add_range_src(lo_src, hi_src):
+            if not resampled:
+                for f in range(lo_src, hi_src + 1):
+                    frames.add(f)
+            else:
+                lo_t = max(0, min(out_ticks, int(math.floor(max(0.0, lo_src - frame_start) / src_fps * out_fps))))
+                hi_t = max(0, min(out_ticks, int(math.ceil(max(0.0, hi_src - frame_start) / src_fps * out_fps))))
+                for tk in range(lo_t, hi_t + 1):
+                    frames.add(tk)
         if rig_obj.animation_data and rig_obj.animation_data.action:
             for fc in iter_object_fcurves(rig_obj):
-                if fc.data_path not in valid_paths:
-                    continue
-                if getattr(fc, "mute", False):
+                if fc.data_path not in valid_paths or getattr(fc, "mute", False):
                     continue
                 kps = sorted(fc.keyframe_points, key=lambda k: k.co.x)
                 for kp in kps:
@@ -2703,17 +2781,13 @@ def build_export_payload_json(context, head, owner, compact=False):
                     if f < frame_start:
                         has_pre = True
                     elif f <= frame_end:
-                        frames.add(f)
-                # Detect active F-Curve modifiers (Noise, Cycles, Stepped, etc.) or Linear Extrapolation
+                        frames.add(_src_frame_to_out_tick(kp.co.x) if resampled else f)
                 has_active_mod = any(not getattr(m, "mute", False) for m in getattr(fc, "modifiers", ()))
                 has_lin_extrap = (getattr(fc, "extrapolation", 'CONSTANT') == 'LINEAR') and len(kps) >= 2
                 if has_active_mod or has_lin_extrap:
                     has_baked_curves = True
-                    for f in range(frame_start, frame_end + 1):
-                        frames.add(f)
+                    _add_range_src(frame_start, frame_end)
                 elif len(kps) >= 2:
-                    # Bake any Graph Editor segment with non-LINEAR interpolation (Bezier, Ease, Bounce, Elastic, Back, Constant, etc.),
-                    # when Face Bounds clamping is active, or when a LINEAR ramp crosses the active RBXFA_LimitLoc wall.
                     clamp_on = bool(getattr(owner, "rbx_face_limit_enabled", False))
                     lim_con = None
                     if fc.data_path.endswith(".location"):
@@ -2732,91 +2806,29 @@ def build_export_payload_json(context, head, owner, compact=False):
                             c_max = lim_con.max_x if fc.array_index == 0 else lim_con.max_y
                             if kp_a.co.y < c_min or kp_a.co.y > c_max or kp_b.co.y < c_min or kp_b.co.y > c_max:
                                 hits_wall = True
-                        if kp_a.interpolation != 'LINEAR' or clamp_on or hits_wall:
+                        if kp_a.interpolation != 'LINEAR' or clamp_on or hits_wall or resampled:
                             lo = max(frame_start, int(math.floor(kp_a.co.x)))
                             hi = min(frame_end, int(math.ceil(kp_b.co.x)))
                             if hi > lo:
                                 has_baked_curves = True
-                                for f in range(lo, hi + 1):
-                                    frames.add(f)
-        if has_pre and frame_start not in frames:
-            frames.add(frame_start)
-
+                                _add_range_src(lo, hi)
+        start_key = 0 if resampled else frame_start
+        if has_pre and start_key not in frames:
+            frames.add(start_key)
         if use_lookat_eval:
-            # Sample every frame so 3D Look-At constraint motion (from target/camera/head movement) exports 1:1!
-            for f in range(frame_start, frame_end + 1):
-                frames.add(f)
-
+            _add_range_src(frame_start, frame_end)
         if not frames:
-            return []
+            return None
+        return {
+            "bone": bone_name,
+            "master": master_bone_name,
+            "frames": frames,
+            "use_lookat": use_lookat_eval,
+            "thin": bool(use_lookat_eval or has_baked_curves),
+            "samples": [],
+        }
 
-        limit_enabled = bool(getattr(owner, "rbx_face_limit_enabled", False))
-        lim_x = shader_setup.ROBLOX_LIMIT_X_FACTOR
-        lim_y = shader_setup.ROBLOX_LIMIT_Y_FACTOR
-
-        def _eval_bone_local_delta(eval_rig, bn):
-            epb = eval_rig.pose.bones.get(bn)
-            if epb is None:
-                return 0.0, 0.0, 0.0, 1.0, 1.0
-            # ALWAYS read post-constraint local matrix for translation so RBXFA_LimitLoc
-            # (both Roblox Front Bounds and 360° Free limits) and Look-At export 1:1 with Blender's viewport!
-            if epb.parent is not None:
-                rest_rel = epb.parent.bone.matrix_local.inverted() @ epb.bone.matrix_local
-                pose_rel = epb.parent.matrix.inverted() @ epb.matrix
-                local_mat = rest_rel.inverted() @ pose_rel
-            else:
-                local_mat = epb.bone.matrix_local.inverted() @ epb.matrix
-            loc = local_mat.to_translation()
-            if not use_lookat_eval:
-                rz = float(epb.rotation_euler.z) if epb.rotation_mode != 'QUATERNION' else float(epb.rotation_quaternion.to_euler('XYZ').z)
-                return float(loc.x), float(loc.y), rz, abs(float(epb.scale.x)), abs(float(epb.scale.y))
-            _, rot_q, scl = local_mat.decompose()
-            return float(loc.x), float(loc.y), float(rot_q.to_euler('XYZ').z), abs(float(scl.x)), abs(float(scl.y))
-
-        raw_samples = []
-        prev_frame = scene.frame_current
-        try:
-            for f in sorted(frames):
-                scene.frame_set(f)
-                eval_rig = rig_obj.evaluated_get(context.evaluated_depsgraph_get())
-                if bone_name not in eval_rig.pose.bones:
-                    continue
-                lx, ly, rz, sx_b, sy_b = _eval_bone_local_delta(eval_rig, bone_name)
-                if master_bone_name:
-                    mlx, mly, mrz, msx, msy = _eval_bone_local_delta(eval_rig, master_bone_name)
-                    lx += mlx
-                    ly += mly
-                    rz += mrz
-                    sx_b *= msx
-                    sy_b *= msy
-                nx = float(-lx / head_scale)
-                ny = float(ly / head_scale)
-                cur_lim = bool(getattr(owner, "rbx_face_limit_enabled", False))
-                if cur_lim:
-                    nx = max(-lim_x, min(lim_x, nx))
-                    ny = max(-lim_y, min(lim_y, ny))
-                tick = max(0, f - frame_start)
-                sx_val = round(max(0.15, abs(sx_b)), 4) if inc_scale else 1.0
-                sy_val = round(max(0.15, abs(sy_b)), 4) if inc_scale else 1.0
-                raw_samples.append({
-                    "frame": f,
-                    "tick": tick,
-                    "time_sec": round(tick / fps, 4),
-                    "x": round(nx, 4),
-                    "y": round(ny, 4),
-                    "rot": round(rz, 4),
-                    "sx": sx_val,
-                    "sy": sy_val,
-                })
-        finally:
-            scene.frame_set(prev_frame)
-        if use_lookat_eval or has_baked_curves:
-            return _thin_transform_samples(raw_samples)
-        return raw_samples
-
-    rig_obj = face_library.get_face_rig_object(head)
     limit_enabled = bool(getattr(owner, "rbx_face_limit_enabled", False))
-    inc_extra = bool(getattr(scene, "rbx_export_extra", True))
     dual_eyes = bool(getattr(owner, "rbx_face_dual_eyes", head.get("rbx_face_dual_eyes", False))) and (mode != 'PUPIL_EYE')
     payload = {
         "schema": "rbx_face_animator.v3",
@@ -2826,11 +2838,11 @@ def build_export_payload_json(context, head, owner, compact=False):
         "head_object": head.name,
         "driver_owner": owner.name,
         "face_rig_object": head.get("rbx_facerig_obj", ""),
-        "fps": round(fps, 3),
+        "fps": round(out_fps, 3),
         "frame_start": frame_start,
-        "frame_end": frame_end,
-        "duration_ticks": max(0, frame_end - frame_start),
-        "duration_sec": round(max(0, frame_end - frame_start) / fps, 4),
+        "frame_end": frame_start + out_ticks,
+        "duration_ticks": out_ticks,
+        "duration_sec": round(dur_sec, 4),
         "included_channels": {
             "face": inc_face if mode in ('FULL', 'HYBRID') else False,
             "eye": inc_eye if mode in ('SPLIT', 'PUPIL_EYE', 'HYBRID') else False,
@@ -2841,6 +2853,8 @@ def build_export_payload_json(context, head, owner, compact=False):
             "scale": inc_scale,
         },
     }
+    if resampled:
+        payload["source_fps"] = round(src_fps, 3)
 
     def read_switch_track():
         raw = []
@@ -2849,7 +2863,6 @@ def build_export_payload_json(context, head, owner, compact=False):
                 for kp in fc.keyframe_points:
                     raw.append((int(round(kp.co.x)), max(0, min(2, int(round(kp.co.y))))))
         raw.sort(key=lambda x: x[0])
-
         pre_mode = None
         in_range = []
         for f, m in raw:
@@ -2862,16 +2875,13 @@ def build_export_payload_json(context, head, owner, compact=False):
         if not in_range:
             cur_sw = max(0, min(2, int(getattr(owner, "rbx_face_layer_switch", 0))))
             in_range = [(frame_start, cur_sw)]
-
         out = []
         for f, m in in_range:
-            tick = max(0, f - frame_start)
-            out.append({
-                "frame": f,
-                "tick": tick,
-                "time_sec": round(tick / fps, 4),
-                "mode": m,
-            })
+            tick = _src_frame_to_out_tick(f)
+            if out and out[-1]["tick"] == tick:
+                out[-1]["mode"] = m
+                continue
+            out.append({"frame": frame_start + tick, "tick": tick, "time_sec": round(tick / out_fps, 4), "mode": m})
         return out
 
     def read_bool_track(prop_name):
@@ -2895,17 +2905,26 @@ def build_export_payload_json(context, head, owner, compact=False):
         out = []
         last_v = None
         for f, val in in_range:
+            tick = _src_frame_to_out_tick(f)
+            if out and out[-1]["tick"] == tick:
+                out[-1]["enabled"] = val
+                last_v = val
+                continue
             if out and val == last_v:
                 continue
             last_v = val
-            tick = max(0, f - frame_start)
-            out.append({
-                "frame": f,
-                "tick": tick,
-                "time_sec": round(tick / fps, 4),
-                "enabled": val,
-            })
+            out.append({"frame": frame_start + tick, "tick": tick, "time_sec": round(tick / out_fps, 4), "enabled": val})
         return out
+
+    bone_plans = []
+
+    def _schedule_bone(target_dict, key_name, bone_name, master_bone_name=None, enabled=True):
+        target_dict[key_name] = []
+        if not enabled:
+            return
+        pl = _plan_bone(bone_name, master_bone_name=master_bone_name)
+        if pl is not None:
+            bone_plans.append((target_dict, key_name, pl))
 
     sw_track = []
     if mode == 'HYBRID':
@@ -2914,7 +2933,7 @@ def build_export_payload_json(context, head, owner, compact=False):
 
     if mode in ('FULL', 'HYBRID'):
         payload["face_keyframes"] = read_slot_track("rbx_face_index", "rbx_face_manifest") if inc_face else []
-        payload["face_transforms"] = read_bone_transforms(rig_obj, "Face_Ctrl") if inc_face else []
+        _schedule_bone(payload, "face_transforms", "Face_Ctrl", enabled=inc_face)
     if mode in ('SPLIT', 'PUPIL_EYE', 'HYBRID'):
         is_hyb = (mode == 'HYBRID')
         dual_track = read_bool_track("rbx_face_dual_eyes") if (inc_eye and mode != 'PUPIL_EYE') else []
@@ -2923,40 +2942,37 @@ def build_export_payload_json(context, head, owner, compact=False):
         has_dual_switch = len(dual_track) > 0
         if has_dual_switch:
             payload["eye_keyframes"] = read_slot_track("rbx_eye_index", "rbx_eye_manifest", allow_pre_extrapolate=is_hyb) if inc_eye else []
-            payload["eye_transforms"] = read_bone_transforms(rig_obj, "Eye_Ctrl") if inc_eye else []
+            _schedule_bone(payload, "eye_transforms", "Eye_Ctrl", enabled=inc_eye)
             payload["left_eye_keyframes"] = read_slot_track("rbx_left_eye_index", "rbx_eye_manifest", allow_pre_extrapolate=True) if inc_eye else []
             payload["right_eye_keyframes"] = read_slot_track("rbx_right_eye_index", "rbx_eye_manifest", allow_pre_extrapolate=True) if inc_eye else []
-            payload["left_eye_transforms"] = read_bone_transforms(rig_obj, "LeftEye_Ctrl") if inc_eye else []
-            payload["right_eye_transforms"] = read_bone_transforms(rig_obj, "RightEye_Ctrl") if inc_eye else []
+            _schedule_bone(payload, "left_eye_transforms", "LeftEye_Ctrl", enabled=inc_eye)
+            _schedule_bone(payload, "right_eye_transforms", "RightEye_Ctrl", enabled=inc_eye)
         elif dual_eyes:
             if is_hyb:
-                # HYBRID can use Dual Eyes on layer 1 AND Single Eye + Pupils on layer 2 — export both!
                 payload["eye_keyframes"] = read_slot_track("rbx_eye_index", "rbx_eye_manifest", allow_pre_extrapolate=True) if inc_eye else []
-                payload["eye_transforms"] = read_bone_transforms(rig_obj, "Eye_Ctrl") if inc_eye else []
+                _schedule_bone(payload, "eye_transforms", "Eye_Ctrl", enabled=inc_eye)
             payload["left_eye_keyframes"] = read_slot_track("rbx_left_eye_index", "rbx_eye_manifest", allow_pre_extrapolate=is_hyb) if inc_eye else []
             payload["right_eye_keyframes"] = read_slot_track("rbx_right_eye_index", "rbx_eye_manifest", allow_pre_extrapolate=is_hyb) if inc_eye else []
-            payload["left_eye_transforms"] = read_bone_transforms(rig_obj, "LeftEye_Ctrl") if inc_eye else []
-            payload["right_eye_transforms"] = read_bone_transforms(rig_obj, "RightEye_Ctrl") if inc_eye else []
+            _schedule_bone(payload, "left_eye_transforms", "LeftEye_Ctrl", enabled=inc_eye)
+            _schedule_bone(payload, "right_eye_transforms", "RightEye_Ctrl", enabled=inc_eye)
         else:
             payload["eye_keyframes"] = read_slot_track("rbx_eye_index", "rbx_eye_manifest", allow_pre_extrapolate=is_hyb) if inc_eye else []
-            payload["eye_transforms"] = read_bone_transforms(rig_obj, "Eye_Ctrl") if inc_eye else []
+            _schedule_bone(payload, "eye_transforms", "Eye_Ctrl", enabled=inc_eye)
 
         hyb_has_pupil = any(k.get("mode") == 2 for k in sw_track)
         pupil_on = (mode == 'PUPIL_EYE') or (mode == 'HYBRID' and hyb_has_pupil)
         if inc_eye and pupil_on:
             payload["pupil_enabled"] = True
-            # Master Pupil (single PNG) + Individual Left/Right Pupils (combined with Master Pupil_Ctrl!)
             payload["pupil_keyframes"] = read_slot_track("rbx_pupil_index", "rbx_eye_manifest", allow_pre_extrapolate=True)
-            payload["pupil_transforms"] = read_bone_transforms(rig_obj, "Pupil_Ctrl") if payload["pupil_keyframes"] else []
+            _schedule_bone(payload, "pupil_transforms", "Pupil_Ctrl", enabled=bool(payload["pupil_keyframes"]))
             payload["left_pupil_keyframes"] = read_slot_track("rbx_left_pupil_index", "rbx_eye_manifest", allow_pre_extrapolate=True)
             payload["right_pupil_keyframes"] = read_slot_track("rbx_right_pupil_index", "rbx_eye_manifest", allow_pre_extrapolate=True)
-            payload["left_pupil_transforms"] = read_bone_transforms(rig_obj, "LeftPupil_Ctrl", master_bone_name="Pupil_Ctrl") if payload["left_pupil_keyframes"] else []
-            payload["right_pupil_transforms"] = read_bone_transforms(rig_obj, "RightPupil_Ctrl", master_bone_name="Pupil_Ctrl") if payload["right_pupil_keyframes"] else []
+            _schedule_bone(payload, "left_pupil_transforms", "LeftPupil_Ctrl", master_bone_name="Pupil_Ctrl", enabled=bool(payload["left_pupil_keyframes"]))
+            _schedule_bone(payload, "right_pupil_transforms", "RightPupil_Ctrl", master_bone_name="Pupil_Ctrl", enabled=bool(payload["right_pupil_keyframes"]))
 
         payload["mouth_keyframes"] = read_slot_track("rbx_mouth_index", "rbx_mouth_manifest", allow_pre_extrapolate=is_hyb) if inc_mouth else []
-        payload["mouth_transforms"] = read_bone_transforms(rig_obj, "Mouth_Ctrl") if inc_mouth else []
+        _schedule_bone(payload, "mouth_transforms", "Mouth_Ctrl", enabled=inc_mouth)
 
-    # Pro Extra / FX Layer export (supports 1..N dynamic layers!)
     extra_en_track = read_bool_track("rbx_face_extra_enabled") if inc_extra else []
     extra_on = bool(getattr(owner, "rbx_face_extra_enabled", False)) or any(k["enabled"] for k in extra_en_track)
     if inc_extra and extra_on:
@@ -2969,39 +2985,296 @@ def build_export_payload_json(context, head, owner, compact=False):
             e_prop = shader_setup.extra_prop_name(ei)
             e_bone = shader_setup.extra_bone_name(ei)
             e_kfs = read_slot_track(e_prop, "rbx_extra_manifest", allow_pre_extrapolate=True)
-            e_tfs = read_bone_transforms(rig_obj, e_bone)
-            extra_layers.append({
+            lyr_dict = {
                 "index": ei,
                 "name": f"Extra {ei}",
                 "keyframes": e_kfs,
-                "transforms": e_tfs,
-            })
+                "transforms": [],
+            }
+            extra_layers.append(lyr_dict)
+            _schedule_bone(lyr_dict, "transforms", e_bone, enabled=True)
         payload["extra_layer_count"] = extra_cnt
         payload["extra_layers"] = extra_layers
-        # Backward compatibility for layer 1
-        if extra_layers:
-            payload["extra_keyframes"] = extra_layers[0]["keyframes"]
-            payload["extra_transforms"] = extra_layers[0]["transforms"]
 
+    all_frames_set = set()
+    for _, _, pl in bone_plans:
+        all_frames_set.update(pl["frames"])
+    sorted_frames = sorted(all_frames_set)
+
+    return {
+        "scene": scene,
+        "head": head,
+        "owner": owner,
+        "rig_obj": rig_obj,
+        "fps": out_fps,
+        "src_fps": src_fps,
+        "resampled": resampled,
+        "frame_start": frame_start,
+        "prev_frame": int(scene.frame_current),
+        "head_scale": head_scale,
+        "lim_x": lim_x,
+        "lim_y": lim_y,
+        "inc_scale": inc_scale,
+        "payload": payload,
+        "bone_plans": bone_plans,
+        "sorted_frames": sorted_frames,
+        "cursor": 0,
+        "thin_fn": _thin_transform_samples,
+    }
+
+
+def _step_export_bake_session(context, sess, batch_size=8):
+    """Bake up to `batch_size` frames in a single depsgraph pass. Returns True when finished."""
+    sorted_frames = sess["sorted_frames"]
+    total = len(sorted_frames)
+    cur = sess["cursor"]
+    if cur >= total:
+        return True
+
+    scene = sess["scene"]
+    rig_obj = sess["rig_obj"]
+    owner = sess["owner"]
+    head_scale = sess["head_scale"]
+    lim_x = sess["lim_x"]
+    lim_y = sess["lim_y"]
+    fps = sess["fps"]
+    frame_start = sess["frame_start"]
+    inc_scale = sess["inc_scale"]
+    bone_plans = sess["bone_plans"]
+
+    def _eval_bone_local_delta(eval_rig, bn, use_lookat):
+        epb = eval_rig.pose.bones.get(bn)
+        if epb is None:
+            return 0.0, 0.0, 0.0, 1.0, 1.0
+        if epb.parent is not None:
+            rest_rel = epb.parent.bone.matrix_local.inverted() @ epb.bone.matrix_local
+            pose_rel = epb.parent.matrix.inverted() @ epb.matrix
+            local_mat = rest_rel.inverted() @ pose_rel
+        else:
+            local_mat = epb.bone.matrix_local.inverted() @ epb.matrix
+        loc = local_mat.to_translation()
+        if not use_lookat:
+            rz = float(epb.rotation_euler.z) if epb.rotation_mode != 'QUATERNION' else float(epb.rotation_quaternion.to_euler('XYZ').z)
+            return float(loc.x), float(loc.y), rz, abs(float(epb.scale.x)), abs(float(epb.scale.y))
+        _, rot_q, scl = local_mat.decompose()
+        return float(loc.x), float(loc.y), float(rot_q.to_euler('XYZ').z), abs(float(scl.x)), abs(float(scl.y))
+
+    end_idx = min(total, cur + max(1, int(batch_size)))
+    resampled = bool(sess.get("resampled", False))
+    src_fps = float(sess.get("src_fps", fps))
+    for idx in range(cur, end_idx):
+        f = sorted_frames[idx]
+        if resampled:
+            tick = int(f)
+            t_sec_exact = tick / fps
+            src_f = frame_start + t_sec_exact * src_fps
+            f_int = int(math.floor(src_f))
+            f_sub = max(0.0, min(0.999999, src_f - f_int))
+            scene.frame_set(f_int, subframe=f_sub)
+            out_frame_num = frame_start + tick
+            t_sec = round(t_sec_exact, 4)
+        else:
+            scene.frame_set(f)
+            tick = max(0, f - frame_start)
+            out_frame_num = f
+            t_sec = round(tick / fps, 4)
+        eval_rig = rig_obj.evaluated_get(context.evaluated_depsgraph_get())
+        cur_lim = bool(getattr(owner, "rbx_face_limit_enabled", False))
+        for _, _, pl in bone_plans:
+            if f not in pl["frames"]:
+                continue
+            bn = pl["bone"]
+            if bn not in eval_rig.pose.bones:
+                continue
+            lx, ly, rz, sx_b, sy_b = _eval_bone_local_delta(eval_rig, bn, pl["use_lookat"])
+            mbn = pl["master"]
+            if mbn:
+                mlx, mly, mrz, msx, msy = _eval_bone_local_delta(eval_rig, mbn, pl["use_lookat"])
+                lx += mlx
+                ly += mly
+                rz += mrz
+                sx_b *= msx
+                sy_b *= msy
+            nx = float(-lx / head_scale)
+            ny = float(ly / head_scale)
+            if cur_lim:
+                nx = max(-lim_x, min(lim_x, nx))
+                ny = max(-lim_y, min(lim_y, ny))
+            sx_val = round(max(0.15, abs(sx_b)), 4) if inc_scale else 1.0
+            sy_val = round(max(0.15, abs(sy_b)), 4) if inc_scale else 1.0
+            pl["samples"].append({
+                "frame": out_frame_num,
+                "tick": tick,
+                "time_sec": t_sec,
+                "x": round(nx, 4),
+                "y": round(ny, 4),
+                "rot": round(rz, 4),
+                "sx": sx_val,
+                "sy": sy_val,
+            })
+
+    sess["cursor"] = end_idx
+    return end_idx >= total
+
+
+def _finalize_export_bake_session(sess, compact=False):
+    try:
+        sess["scene"].frame_set(sess["prev_frame"])
+    except Exception:
+        pass
+    thin_fn = sess["thin_fn"]
+    for target_dict, key_name, pl in sess["bone_plans"]:
+        samples = pl["samples"]
+        target_dict[key_name] = thin_fn(samples) if pl["thin"] else samples
+    payload = sess["payload"]
+    extra_layers = payload.get("extra_layers")
+    if extra_layers:
+        payload["extra_keyframes"] = extra_layers[0]["keyframes"]
+        payload["extra_transforms"] = extra_layers[0]["transforms"]
     if compact:
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return json.dumps(payload, indent=2, ensure_ascii=False)
 
 
+def build_export_payload_json(context, head, owner, compact=False, target_fps=None):
+    sess = _create_export_bake_session(context, head, owner, target_fps=target_fps)
+    try:
+        while not _step_export_bake_session(context, sess, batch_size=64):
+            pass
+    except Exception:
+        try:
+            sess["scene"].frame_set(sess["prev_frame"])
+        except Exception:
+            pass
+        raise
+    return _finalize_export_bake_session(sess, compact=compact)
+
+
 class RBXFA_OT_CopyKeyframesClipboard(bpy.types.Operator):
     bl_idname = "rbxfa.copy_keyframes_clipboard"
     bl_label = "Copy for Studio"
-    bl_description = "Copy face animation JSON directly to clipboard (paste with Ctrl+V in Roblox Studio)"
+    bl_description = "Bake & copy face animation JSON smoothly to clipboard (paste with Ctrl+V in Roblox Studio)"
+
+    _timer = None
+    _sess = None
+
+    def _cleanup(self, context, reset_frame=False):
+        scene = context.scene
+        if self._timer is not None:
+            try:
+                context.window_manager.event_timer_remove(self._timer)
+            except Exception:
+                pass
+            self._timer = None
+        if reset_frame and self._sess is not None:
+            try:
+                self._sess["scene"].frame_set(self._sess["prev_frame"])
+            except Exception:
+                pass
+        self._sess = None
+        scene.rbx_export_busy = False
+        scene.rbx_export_progress = 0.0
+        scene.rbx_export_status = ""
+        if context.screen:
+            for area in context.screen.areas:
+                area.tag_redraw()
+
+    def invoke(self, context, event):
+        try:
+            scene = context.scene
+            if getattr(scene, "rbx_export_busy", False):
+                return {'CANCELLED'}
+            head, owner = face_library.resolve_target_rig(context)
+            if head is None or owner is None or not head.get("rbx_face_setup"):
+                self.report({'WARNING'}, i18n.t("setup_first", context))
+                return {'CANCELLED'}
+            self._sess = _create_export_bake_session(context, head, owner)
+            total = len(self._sess["sorted_frames"])
+            if total <= 12:
+                while not _step_export_bake_session(context, self._sess, batch_size=16):
+                    pass
+                json_str = _finalize_export_bake_session(self._sess, compact=True)
+                context.window_manager.clipboard = json_str
+                fps = int(getattr(scene.render, "fps", 30))
+                ex_cnt = int(getattr(owner, "rbx_extra_layer_count", 1))
+                diag_log("ExportClipboard", f"OK head={head.name} fps={fps} bytes={len(json_str)} extraLayers={ex_cnt}")
+                self._sess = None
+                self.report({'INFO'}, i18n.t("copied_ok", context))
+                return {'FINISHED'}
+
+            scene.rbx_export_busy = True
+            scene.rbx_export_progress = 0.0
+            scene.rbx_export_status = i18n.t("export_baking_step", context, cur=0, total=total, pct=0)
+            wm = context.window_manager
+            self._timer = wm.event_timer_add(0.01, window=context.window)
+            wm.modal_handler_add(self)
+            if context.screen:
+                for area in context.screen.areas:
+                    area.tag_redraw()
+            return {'RUNNING_MODAL'}
+        except Exception as exc:
+            self._cleanup(context, reset_frame=True)
+            diag_log("ExportClipboard", f"FAIL: {exc}\n{traceback.format_exc()}", level="ERROR")
+            self.report({'ERROR'}, f"[KanirFace Export Error] {exc}")
+            return {'CANCELLED'}
+
+    def modal(self, context, event):
+        if event.type == 'ESC':
+            self._cleanup(context, reset_frame=True)
+            self.report({'WARNING'}, i18n.t("export_cancelled", context))
+            return {'CANCELLED'}
+        if event.type != 'TIMER':
+            return {'PASS_THROUGH'}
+        try:
+            sess = self._sess
+            if sess is None:
+                self._cleanup(context, reset_frame=False)
+                return {'CANCELLED'}
+            done = _step_export_bake_session(context, sess, batch_size=8)
+            total = max(1, len(sess["sorted_frames"]))
+            cur = sess["cursor"]
+            pct = int(min(100, round((cur / total) * 100.0)))
+            scene = context.scene
+            scene.rbx_export_progress = float(pct)
+            scene.rbx_export_status = i18n.t("export_baking_step", context, cur=cur, total=total, pct=pct)
+            if context.screen:
+                for area in context.screen.areas:
+                    area.tag_redraw()
+            if done:
+                head = sess["head"]
+                owner = sess["owner"]
+                json_str = _finalize_export_bake_session(sess, compact=True)
+                context.window_manager.clipboard = json_str
+                fps = int(getattr(scene.render, "fps", 30))
+                ex_cnt = int(getattr(owner, "rbx_extra_layer_count", 1))
+                diag_log("ExportClipboard", f"OK head={head.name} fps={fps} bytes={len(json_str)} extraLayers={ex_cnt} frames={total}")
+                self._cleanup(context, reset_frame=False)
+                self.report({'INFO'}, i18n.t("copied_ok", context))
+                return {'FINISHED'}
+            return {'RUNNING_MODAL'}
+        except Exception as exc:
+            self._cleanup(context, reset_frame=True)
+            diag_log("ExportClipboard", f"FAIL: {exc}\n{traceback.format_exc()}", level="ERROR")
+            self.report({'ERROR'}, f"[KanirFace Export Error] {exc}")
+            return {'CANCELLED'}
 
     def execute(self, context):
-        head, owner = face_library.resolve_target_rig(context)
-        if head is None or owner is None or not head.get("rbx_face_setup"):
-            self.report({'WARNING'}, i18n.t("setup_first", context))
+        try:
+            head, owner = face_library.resolve_target_rig(context)
+            if head is None or owner is None or not head.get("rbx_face_setup"):
+                self.report({'WARNING'}, i18n.t("setup_first", context))
+                return {'CANCELLED'}
+            json_str = build_export_payload_json(context, head, owner, compact=True)
+            context.window_manager.clipboard = json_str
+            fps = int(getattr(context.scene.render, "fps", 30))
+            ex_cnt = int(getattr(owner, "rbx_extra_layer_count", 1))
+            diag_log("ExportClipboard", f"OK head={head.name} fps={fps} bytes={len(json_str)} extraLayers={ex_cnt}")
+            self.report({'INFO'}, i18n.t("copied_ok", context))
+            return {'FINISHED'}
+        except Exception as exc:
+            diag_log("ExportClipboard", f"FAIL: {exc}\n{traceback.format_exc()}", level="ERROR")
+            self.report({'ERROR'}, f"[KanirFace Export Error] {exc}")
             return {'CANCELLED'}
-        json_str = build_export_payload_json(context, head, owner, compact=True)
-        context.window_manager.clipboard = json_str
-        self.report({'INFO'}, i18n.t("copied_ok", context))
-        return {'FINISHED'}
 
 
 class RBXFA_OT_ExportKeyframesJSON(bpy.types.Operator, ExportHelper):
@@ -3020,18 +3293,26 @@ class RBXFA_OT_ExportKeyframesJSON(bpy.types.Operator, ExportHelper):
         return super().invoke(context, event)
 
     def execute(self, context):
-        head, owner = face_library.resolve_target_rig(context)
-        if head is None or owner is None or not head.get("rbx_face_setup"):
-            self.report({'WARNING'}, i18n.t("setup_first", context))
+        try:
+            head, owner = face_library.resolve_target_rig(context)
+            if head is None or owner is None or not head.get("rbx_face_setup"):
+                self.report({'WARNING'}, i18n.t("setup_first", context))
+                return {'CANCELLED'}
+
+            json_str = build_export_payload_json(context, head, owner, compact=True)
+            with open(self.filepath, "w", encoding="utf-8") as f:
+                f.write(json_str)
+
+            context.window_manager.clipboard = json_str
+            fps = int(getattr(context.scene.render, "fps", 30))
+            ex_cnt = int(getattr(owner, "rbx_extra_layer_count", 1))
+            diag_log("ExportJSON", f"OK head={head.name} fps={fps} bytes={len(json_str)} extraLayers={ex_cnt}")
+            self.report({'INFO'}, i18n.t("json_saved", context, path=self.filepath))
+            return {'FINISHED'}
+        except Exception as exc:
+            diag_log("ExportJSON", f"FAIL: {exc}\n{traceback.format_exc()}", level="ERROR")
+            self.report({'ERROR'}, f"[KanirFace Export Error] {exc}")
             return {'CANCELLED'}
-
-        json_str = build_export_payload_json(context, head, owner, compact=True)
-        with open(self.filepath, "w", encoding="utf-8") as f:
-            f.write(json_str)
-
-        context.window_manager.clipboard = json_str
-        self.report({'INFO'}, i18n.t("json_saved", context, path=self.filepath))
-        return {'FINISHED'}
 
 
 class RBXFA_OT_SetUiTab(bpy.types.Operator):
@@ -4259,10 +4540,917 @@ class RBXFA_OT_CopyRigDiagnostic(bpy.types.Operator):
         return {'FINISHED'}
 
 
+_ALL_TEST_CONTROL_BONES = (
+    "Face_Ctrl",
+    "Eye_Ctrl",
+    "LeftEye_Ctrl",
+    "RightEye_Ctrl",
+    "Pupil_Ctrl",
+    "LeftPupil_Ctrl",
+    "RightPupil_Ctrl",
+    "Mouth_Ctrl",
+    "Extra_Ctrl",
+    "Extra_Ctrl_2",
+    "Extra_Ctrl_3",
+    "Extra_Ctrl_4",
+    "Extra_Ctrl_5",
+    "Extra_Ctrl_6",
+    "Extra_Ctrl_7",
+    "Extra_Ctrl_8",
+)
+
+
+def _clear_all_face_test_data(owner, rig_obj):
+    removed = clear_object_fcurves(owner, DISCRETE_FACE_PROPS)
+    if rig_obj is not None and rig_obj.type == 'ARMATURE':
+        bone_paths = []
+        for bn in _ALL_TEST_CONTROL_BONES:
+            bone_paths.append(f'pose.bones["{bn}"].location')
+            bone_paths.append(f'pose.bones["{bn}"].rotation_euler')
+            bone_paths.append(f'pose.bones["{bn}"].rotation_quaternion')
+            bone_paths.append(f'pose.bones["{bn}"].scale')
+        removed += clear_object_fcurves(rig_obj, bone_paths)
+        for bn in _ALL_TEST_CONTROL_BONES:
+            pb = rig_obj.pose.bones.get(bn)
+            if pb is not None:
+                pb.rotation_mode = 'XYZ'
+                pb.location = (0.0, 0.0, 0.0)
+                pb.rotation_euler = (0.0, 0.0, 0.0)
+                pb.scale = (1.0, 1.0, 1.0)
+        rig_obj.update_tag()
+    return removed
+
+
+class RBXFA_OT_ClearFullTestAnim(bpy.types.Operator):
+    bl_idname = "rbxfa.clear_full_test_anim"
+    bl_label = "Clear Face Keyframes"
+    bl_description = "Clear all face slot, switch, and control bone keyframes and reset bones to neutral"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        head, owner = face_library.resolve_target_rig(context)
+        if head is None or owner is None:
+            self.report({'WARNING'}, i18n.t("test_gen_no_rig", context))
+            return {'CANCELLED'}
+        rig_obj = face_library.get_face_rig_object(head)
+        removed = _clear_all_face_test_data(owner, rig_obj)
+        owner.update_tag()
+        if context.screen:
+            for area in context.screen.areas:
+                area.tag_redraw()
+        self.report({'INFO'}, i18n.t("test_clear_ok", context, count=removed))
+        return {'FINISHED'}
+
+
+def _classify_lr_side(filename):
+    """Return ('L' | 'R' | None, pair_key) for Left/Right eye or pupil filenames."""
+    import re
+    stem = os.path.splitext(filename)[0]
+    # Strip trailing _<assetId> before pairing so E10L_1_17875453438 <-> E10R_1_1787545xxxx match!
+    base = re.sub(r"[_\-]\d{6,}$", "", stem)
+    # Pattern 1: E10L_1 / E10R_1 / EBL1 / EBR1
+    m1 = re.match(r"^(E(?:B)?\d*)([LR])(\b|_.*|\d*)$", base, re.IGNORECASE)
+    if m1:
+        side = m1.group(2).upper()
+        key = (m1.group(1).lower() + "|" + m1.group(3).lower())
+        return side, key
+    # Pattern 2: EP1_L / EP1_R / anything_L / anything_R
+    m2 = re.match(r"^(.+?)[_\-\s]([LR])(?:[_\-\s](\d+))?$", base, re.IGNORECASE)
+    if m2:
+        side = m2.group(2).upper()
+        key = m2.group(1).lower() + "|" + (m2.group(3) or "")
+        return side, key
+    # Pattern 3: Left_* / Right_* / *_Left / *_Right
+    low = base.lower()
+    if re.search(r"(?:^|[_\-\s])left(?:[_\-\s]|$)", low):
+        key = re.sub(r"(?:^|[_\-\s])left(?:[_\-\s]|$)", "|", low)
+        return "L", key
+    if re.search(r"(?:^|[_\-\s])right(?:[_\-\s]|$)", low):
+        key = re.sub(r"(?:^|[_\-\s])right(?:[_\-\s]|$)", "|", low)
+        return "R", key
+    return None, base.lower()
+
+
+def _pair_lr_paths(left_paths, right_paths):
+    """Pair matching Left and Right PNG paths (e.g., E10L_1 with E10R_1, EP1_L with EP1_R)."""
+    l_map = {}
+    for p in left_paths:
+        _, k = _classify_lr_side(os.path.basename(p))
+        l_map.setdefault(k, []).append(p)
+    r_map = {}
+    for p in right_paths:
+        _, k = _classify_lr_side(os.path.basename(p))
+        r_map.setdefault(k, []).append(p)
+    pairs = []
+    for k in sorted(l_map.keys()):
+        if k in r_map:
+            for lp, rp in zip(l_map[k], r_map[k]):
+                pairs.append((lp, rp))
+    return pairs
+
+
+def _scan_organized_pack_pools(context):
+    """
+    Scan pack/ (and built-in faces/eyes/mouths/extras/) and categorize PNGs accurately by role:
+      full_faces, single_eyes, dual_eye_pairs, left_eyes, right_eyes,
+      pupil_bg_eyes, master_pupils, lr_pupil_pairs, left_pupils, right_pupils,
+      mouths, extras.
+    """
+    pools = {
+        "full_faces": [],
+        "single_eyes": [],
+        "left_eyes": [],
+        "right_eyes": [],
+        "dual_eye_pairs": [],
+        "pupil_bg_eyes": [],
+        "master_pupils": [],
+        "left_pupils": [],
+        "right_pupils": [],
+        "lr_pupil_pairs": [],
+        "mouths": [],
+        "extras": [],
+    }
+    pack_dir = face_library.get_pack_dir(context)
+    if os.path.isdir(pack_dir):
+        for root, dirs, files in os.walk(pack_dir):
+            dirs[:] = sorted(d for d in dirs if not d.startswith("_") and not d.startswith("."))
+            rel = os.path.relpath(root, pack_dir).replace("\\", "/")
+            parts = [p for p in rel.split("/") if p and p != "."]
+            # Classify by subfolder path INSIDE the pack (ignoring top-level pack title like "(eye,mouth,fullface,FX)")
+            sub_low = "/".join(parts[1:]).lower() if len(parts) > 1 else rel.lower()
+            pngs = [os.path.join(root, f) for f in sorted(files) if f.lower().endswith(".png")]
+            if not pngs:
+                continue
+
+            # Classify folder by its semantic subfolder path
+            if "eyebrow" in sub_low:
+                # Skip eyebrows from eyes so Dual Eyes / Split Eyes only get actual eyes
+                continue
+            elif "fx" in sub_low or "addition" in sub_low or "blush" in sub_low or "extra" in sub_low:
+                pools["extras"].extend(pngs)
+            elif "mouth" in sub_low:
+                pools["mouths"].extend(pngs)
+            elif "eye background" in sub_low or "sclera" in sub_low or "eye_bg" in sub_low:
+                pools["pupil_bg_eyes"].extend(pngs)
+            elif "pupil" in sub_low:
+                # Distinguish combined 2-dot pupils vs Left/Right individual pupils
+                for p in pngs:
+                    side, _ = _classify_lr_side(os.path.basename(p))
+                    if side == "L":
+                        pools["left_pupils"].append(p)
+                    elif side == "R":
+                        pools["right_pupils"].append(p)
+                    else:
+                        pools["master_pupils"].append(p)
+            elif "full face" in sub_low or "fullface" in sub_low:
+                pools["full_faces"].extend(pngs)
+            elif "eye" in sub_low:
+                for p in pngs:
+                    side, _ = _classify_lr_side(os.path.basename(p))
+                    if side == "L":
+                        pools["left_eyes"].append(p)
+                    elif side == "R":
+                        pools["right_eyes"].append(p)
+                    else:
+                        pools["single_eyes"].append(p)
+            else:
+                # General full face packs (e.g. playtime face pack: Silly cute, Simple, funny misc, Alternates)
+                pools["full_faces"].extend(pngs)
+
+    # Also include built-in root folders (skip TestPack to avoid duplicating already-copied pack files)
+    def _add_builtin(kind_name, target_key):
+        for e in face_library.scan_kind_library(kind_name, context):
+            cat = str(e.get("catalog", "")).lower()
+            if cat == "testpack" or cat.startswith("testpack/"):
+                continue
+            pools[target_key].append(e["path"])
+
+    _add_builtin('FACE', "full_faces")
+    _add_builtin('EYE', "single_eyes")
+    _add_builtin('MOUTH', "mouths")
+    _add_builtin('EXTRA', "extras")
+
+    pools["dual_eye_pairs"] = _pair_lr_paths(pools["left_eyes"], pools["right_eyes"])
+    pools["lr_pupil_pairs"] = _pair_lr_paths(pools["left_pupils"], pools["right_pupils"])
+    return pools
+
+
+def _ensure_paths_in_channel(context, kind_name, src_paths):
+    """
+    Ensure each PNG path in src_paths exists inside kind_name's folder (reusing existing files
+    by filename, or copying missing pack PNGs cleanly into <kind_dir>/TestPack/).
+    Returns (list_of_dst_paths, copied_any_bool).
+    """
+    kind_dir = face_library.get_dir_for_kind(kind_name, context)
+    os.makedirs(kind_dir, exist_ok=True)
+    existing_by_name = {}
+    for e in face_library.scan_kind_library(kind_name, context):
+        existing_by_name[os.path.basename(e["path"]).lower()] = e["path"]
+
+    test_sub = os.path.join(kind_dir, "TestPack")
+    copied_any = False
+    resolved = []
+    for sp in src_paths:
+        if not sp or not os.path.isfile(sp):
+            continue
+        fname = os.path.basename(sp)
+        ex = existing_by_name.get(fname.lower())
+        if ex and os.path.isfile(ex):
+            resolved.append(ex)
+            continue
+        os.makedirs(test_sub, exist_ok=True)
+        dst = os.path.join(test_sub, fname)
+        if os.path.normpath(sp) != os.path.normpath(dst):
+            shutil.copy2(sp, dst)
+            copied_any = True
+        existing_by_name[fname.lower()] = dst
+        resolved.append(dst)
+    return resolved, copied_any
+
+
+class RBXFA_OT_GenerateFullTestAnim(bpy.types.Operator):
+    bl_idname = "rbxfa.generate_full_test_anim"
+    bl_label = "Generate Full Test Animation"
+    bl_description = (
+        "Automatically build a smart multi-stage test animation using organized packs (Full Face, "
+        "Split Eye+Mouth, matched Dual Left/Right Eyes, Pupil Eye, Extra FX) with local motion, "
+        "squash/stretch scale, rotation, and 360° head orbit"
+    )
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        try:
+            return self._execute_impl(context)
+        except Exception as exc:
+            diag_log("StressTest", f"FAIL: {exc}\n{traceback.format_exc()}", level="ERROR")
+            self.report({'ERROR'}, f"[KanirFace StressTest Error] {exc}")
+            return {'CANCELLED'}
+
+    def _execute_impl(self, context):
+        scene = context.scene
+        head, owner = face_library.resolve_target_rig(context)
+        if head is None or owner is None:
+            self.report({'WARNING'}, i18n.t("test_gen_no_rig", context))
+            return {'CANCELLED'}
+
+        order_mode = getattr(scene, "rbx_test_order_mode", 'RANDOM')
+        step = max(4, int(getattr(scene, "rbx_test_step_frames", 12)))
+        inc_motion = bool(getattr(scene, "rbx_test_include_motion", True))
+        inc_orbit = bool(getattr(scene, "rbx_test_include_orbit", True))
+        use_packs = bool(getattr(scene, "rbx_test_use_packs", True))
+        inc_extra = bool(getattr(scene, "rbx_test_include_extra", True))
+        target_extra_layers = max(1, min(3, int(getattr(scene, "rbx_test_extra_layers", 3)))) if inc_extra else 1
+
+        rng = random.Random()
+
+        def _pick_n(items, n):
+            if not items:
+                return []
+            if order_mode == 'RANDOM':
+                pool = list(items)
+                rng.shuffle(pool)
+                out = []
+                while len(out) < n:
+                    if not pool:
+                        pool = list(items)
+                        rng.shuffle(pool)
+                    out.append(pool.pop(0))
+                return out
+            return [items[i % len(items)] for i in range(n)]
+
+        # 1. Pick organized assets (from pack/ when enabled, else existing library folders)
+        chosen_face_paths = []
+        chosen_single_eye_paths = []
+        chosen_dual_pairs = []      # list of (left_path, right_path)
+        chosen_pupil_bg_paths = []
+        chosen_master_pupil_paths = []
+        chosen_lr_pupil_pairs = []  # list of (left_path, right_path)
+        chosen_mouth_paths = []
+        chosen_extra_paths = []
+
+        copied_any = False
+        if use_packs:
+            pools = _scan_organized_pack_pools(context)
+            chosen_face_paths = _pick_n(pools["full_faces"], 7)
+
+            # Single eyes: prefer classic combined eyes (eyes/ or non-L/R pack eyes), else eye backgrounds
+            single_pool = pools["single_eyes"] or pools["pupil_bg_eyes"]
+            chosen_single_eye_paths = _pick_n(single_pool, 6)
+
+            # Dual Eyes: prefer genuine matched (L, R) pairs from AltiWyres/Eyes (left right)
+            if pools["dual_eye_pairs"]:
+                chosen_dual_pairs = _pick_n(pools["dual_eye_pairs"], 4)
+            elif pools["left_eyes"] and pools["right_eyes"]:
+                ls = _pick_n(pools["left_eyes"], 4)
+                rs = _pick_n(pools["right_eyes"], 4)
+                chosen_dual_pairs = list(zip(ls, rs))
+            elif single_pool:
+                es = _pick_n(single_pool, 8)
+                chosen_dual_pairs = [(es[i * 2], es[i * 2 + 1]) for i in range(4)]
+
+            # Pupil mode: Zill eye backgrounds + Zill EYES_* master pupils + EP*_L/R or Left_/Right_ pairs
+            pbg_pool = pools["pupil_bg_eyes"] or single_pool
+            chosen_pupil_bg_paths = _pick_n(pbg_pool, 4)
+
+            mp_pool = pools["master_pupils"] or pools["single_eyes"]
+            chosen_master_pupil_paths = _pick_n(mp_pool, 3)
+
+            if pools["lr_pupil_pairs"]:
+                chosen_lr_pupil_pairs = _pick_n(pools["lr_pupil_pairs"], 3)
+            elif pools["left_pupils"] and pools["right_pupils"]:
+                lps = _pick_n(pools["left_pupils"], 3)
+                rps = _pick_n(pools["right_pupils"], 3)
+                chosen_lr_pupil_pairs = list(zip(lps, rps))
+            elif mp_pool:
+                mps = _pick_n(mp_pool, 6)
+                chosen_lr_pupil_pairs = [(mps[i * 2], mps[i * 2 + 1]) for i in range(3)]
+
+            chosen_mouth_paths = _pick_n(pools["mouths"], 14)
+            if inc_extra and pools["extras"]:
+                chosen_extra_paths = _pick_n(pools["extras"], max(4, target_extra_layers * 3))
+
+            # Also pick a closed/blink eye PNG if available for rapid micro-blink stress test
+            blink_eye_candidates = [
+                p for p in single_pool
+                if any(tok in os.path.basename(p).lower() for tok in ("closed", "blink", "wink", "sleep"))
+            ]
+            chosen_blink_eye_paths = _pick_n(blink_eye_candidates, 1) if blink_eye_candidates else []
+
+            # Copy ONLY the picked pack PNGs into <kind>/TestPack/ (no duplicates)
+            chosen_face_paths, c1 = _ensure_paths_in_channel(context, 'FACE', chosen_face_paths)
+            all_eye_picks = (
+                list(chosen_single_eye_paths)
+                + list(chosen_blink_eye_paths)
+                + [p for pair in chosen_dual_pairs for p in pair]
+                + list(chosen_pupil_bg_paths)
+                + list(chosen_master_pupil_paths)
+                + [p for pair in chosen_lr_pupil_pairs for p in pair]
+            )
+            _, c2 = _ensure_paths_in_channel(context, 'EYE', all_eye_picks)
+            chosen_mouth_paths, c3 = _ensure_paths_in_channel(context, 'MOUTH', chosen_mouth_paths)
+            chosen_extra_paths, c4 = _ensure_paths_in_channel(context, 'EXTRA', chosen_extra_paths)
+            copied_any = c1 or c2 or c3 or c4
+            if copied_any:
+                face_library.reload_all_libraries(context)
+        else:
+            chosen_blink_eye_paths = []
+
+        # Ensure HYBRID mode & Multi-FX layer count are set up & shader manifests reflect any newly imported pack PNGs
+        is_setup = bool(head.get("rbx_face_setup", False))
+        cur_mode = head.get("rbx_face_mode", "")
+        cur_extra_cnt = max(1, min(shader_setup.MAX_EXTRA_LAYERS, int(getattr(owner, "rbx_extra_layer_count", 1))))
+        extra_cnt_changed = False
+        if inc_extra and target_extra_layers > cur_extra_cnt:
+            owner.rbx_extra_layer_count = target_extra_layers
+            extra_cnt_changed = True
+        if not is_setup or cur_mode != 'HYBRID' or copied_any or extra_cnt_changed:
+            scene.rbx_face_setup_mode = 'HYBRID'
+            shader_setup.setup_head_face_shader(
+                head, owner,
+                mode='HYBRID',
+                keep_rig=is_setup,
+                context=context,
+                display_mode=scene.rbx_face_display_mode,
+                dual_eyes=False,
+            )
+
+        rig_obj = face_library.get_face_rig_object(head)
+        if rig_obj is None or rig_obj.type != 'ARMATURE':
+            self.report({'WARNING'}, i18n.t("err_setup_first_btn", context))
+            return {'CANCELLED'}
+
+        # Build filename -> slot maps from live channel libraries
+        def _slot_map(lib_kind):
+            entries = face_library.scan_kind_library(lib_kind, context)
+            by_name = {os.path.basename(e["path"]).lower(): int(e["slot"]) for e in entries if int(e["slot"]) > 0}
+            all_slots = sorted(int(e["slot"]) for e in entries if int(e["slot"]) > 0)
+            return by_name, all_slots
+
+        face_by_name, all_face_slots = _slot_map('FACE')
+        eye_by_name, all_eye_slots = _slot_map('EYE')
+        mouth_by_name, all_mouth_slots = _slot_map('MOUTH')
+        extra_by_name, all_extra_slots = _slot_map('EXTRA')
+
+        def _paths_to_slots(paths, by_name, fallback_slots, count):
+            out = []
+            for p in paths:
+                s = by_name.get(os.path.basename(p).lower(), 0)
+                if s > 0:
+                    out.append(s)
+            if not out and fallback_slots:
+                out = _pick_n(fallback_slots, count)
+            return out
+
+        def _pairs_to_slots(pairs, by_name, fallback_slots, count):
+            out = []
+            for lp, rp in pairs:
+                ls = by_name.get(os.path.basename(lp).lower(), 0)
+                rs = by_name.get(os.path.basename(rp).lower(), 0)
+                if ls > 0 and rs > 0:
+                    out.append((ls, rs))
+            if not out and fallback_slots:
+                es = _pick_n(fallback_slots, count * 2)
+                out = [(es[i * 2], es[i * 2 + 1]) for i in range(count)]
+            return out
+
+        face_seq = _paths_to_slots(chosen_face_paths, face_by_name, all_face_slots, 7)
+        single_eye_seq = _paths_to_slots(chosen_single_eye_paths, eye_by_name, all_eye_slots, 6)
+        dual_pair_seq = _pairs_to_slots(chosen_dual_pairs, eye_by_name, all_eye_slots, 4)
+        pupil_bg_seq = _paths_to_slots(chosen_pupil_bg_paths, eye_by_name, all_eye_slots, 4)
+        master_pupil_seq = _paths_to_slots(chosen_master_pupil_paths, eye_by_name, all_eye_slots, 3)
+        lr_pupil_pair_seq = _pairs_to_slots(chosen_lr_pupil_pairs, eye_by_name, all_eye_slots, 3)
+        mouth_seq = _paths_to_slots(chosen_mouth_paths, mouth_by_name, all_mouth_slots, 14)
+        extra_seq = _paths_to_slots(chosen_extra_paths, extra_by_name, all_extra_slots, max(4, target_extra_layers * 3)) if inc_extra else []
+        blink_eye_slot = 0
+        if chosen_blink_eye_paths:
+            blink_eye_slot = eye_by_name.get(os.path.basename(chosen_blink_eye_paths[0]).lower(), 0)
+        if blink_eye_slot <= 0:
+            for fname, sl in eye_by_name.items():
+                if any(tok in fname for tok in ("closed", "blink", "wink")):
+                    blink_eye_slot = sl
+                    break
+        if blink_eye_slot <= 0 and len(single_eye_seq) >= 2:
+            blink_eye_slot = single_eye_seq[-1]
+
+        def _at(seq, idx):
+            return seq[idx % len(seq)] if seq else 0
+
+        # Head scale: bone-local X/Y use exact Roblox/Blender normalized coordinates (lx = -nx * head_scale, ly = ny * head_scale)
+        # Front face subtle shift: nx in [-0.26, +0.26] (~±22°), wide cheek peek: ±0.75 (~±64°),
+        # 90° side profile: ±1.06, 180° back of head: ±2.12!
+        head_scale = rig_resolver.compute_head_frame(head, owner).head_scale
+        max_free_x = shader_setup.FREE360_LIMIT_X_FACTOR * 0.96
+        max_free_y = shader_setup.FREE360_LIMIT_Y_FACTOR * 0.80
+
+        prev_autokey = bool(getattr(scene, "rbx_face_autokey", True))
+        prev_bl_autokey = bool(scene.tool_settings.use_keyframe_insert_auto)
+        start_f = int(scene.frame_start)
+        total_keys = 0
+        stages_done = 0
+        m_cursor = 0
+
+        def _next_mouth():
+            nonlocal m_cursor
+            val = _at(mouth_seq, m_cursor)
+            m_cursor += 1
+            return val
+
+        def _key_prop(prop_name, val, frame):
+            nonlocal total_keys
+            setattr(owner, prop_name, val)
+            insert_prop_keyframe(owner, prop_name, frame, 'CONSTANT')
+            total_keys += 1
+
+        def _key_bone(bone_name, frame, nx=0.0, ny=0.0, rot=0.0, sx=1.0, sy=1.0):
+            nonlocal total_keys
+            pb = rig_obj.pose.bones.get(bone_name)
+            if pb is None:
+                return
+            pb.rotation_mode = 'XYZ'
+            if inc_motion:
+                cx = max(-max_free_x, min(max_free_x, float(nx)))
+                cy = max(-max_free_y, min(max_free_y, float(ny)))
+                pb.location = (-cx * head_scale, cy * head_scale, 0.0)
+                pb.rotation_euler = (0.0, 0.0, float(rot))
+                pb.scale = (float(sx), float(sy), 1.0)
+            else:
+                pb.location = (0.0, 0.0, 0.0)
+                pb.rotation_euler = (0.0, 0.0, 0.0)
+                pb.scale = (1.0, 1.0, 1.0)
+            insert_bone_keyframe(rig_obj, bone_name, frame)
+            total_keys += 1
+
+        def _reset_bones(frame, bones=None):
+            for bn in (bones or _ALL_TEST_CONTROL_BONES):
+                _key_bone(bn, frame, 0.0, 0.0, 0.0, 1.0, 1.0)
+
+        def _jitter(val, spread=0.04):
+            if order_mode != 'RANDOM' or not inc_motion:
+                return val
+            return val + rng.uniform(-spread, spread)
+
+        try:
+            scene.rbx_face_autokey = False
+            scene.tool_settings.use_keyframe_insert_auto = False
+
+            _clear_all_face_test_data(owner, rig_obj)
+
+            # Unlock 360° head orbit so wide sweeps & full wrap-around are never clamped!
+            owner.rbx_face_limit_enabled = False
+            shader_setup.apply_rig_bone_limits(rig_obj, head, roblox_limit_enabled=False, driver_owner=owner)
+
+            f = start_f
+
+            # Initial clean anchor on all bones & switches at start_f
+            _reset_bones(f)
+            _key_prop("rbx_face_limit_enabled", False, f)
+            _key_prop("rbx_face_dual_eyes", False, f)
+            _key_prop("rbx_face_pupil_enabled", False, f)
+            _key_prop("rbx_face_extra_enabled", False, f)
+            _key_prop("rbx_face_layer_switch", 0, f)
+            _key_prop("rbx_face_index", 0, f)
+            _key_prop("rbx_eye_index", 0, f)
+            _key_prop("rbx_left_eye_index", 0, f)
+            _key_prop("rbx_right_eye_index", 0, f)
+            _key_prop("rbx_pupil_index", 0, f)
+            _key_prop("rbx_left_pupil_index", 0, f)
+            _key_prop("rbx_right_pupil_index", 0, f)
+            _key_prop("rbx_mouth_index", 0, f)
+            _key_prop("rbx_extra_index", 0, f)
+            for _ei in range(2, shader_setup.MAX_EXTRA_LAYERS + 1):
+                if hasattr(owner, f"rbx_extra_index_{_ei}"):
+                    _key_prop(f"rbx_extra_index_{_ei}", 0, f)
+
+            # -----------------------------------------------------------------
+            # STAGE 1: FULL FACE (Front subtle shifts + squash/stretch + 360° Head Orbit!)
+            # -----------------------------------------------------------------
+            if face_seq:
+                stages_done += 1
+                _key_prop("rbx_face_dual_eyes", False, f)
+                _key_prop("rbx_face_pupil_enabled", False, f)
+                _key_prop("rbx_face_extra_enabled", False, f)
+                _key_prop("rbx_face_layer_switch", 0, f)
+
+                # Local expressive front poses (staying near front, vertical edge extremes, extreme scale pop, 180°/360° roll!)
+                front_full = (
+                    (0.0, 0.0, 0.0, 1.0, 1.0),
+                    (-0.24, 0.42, 0.28, 1.72, 0.50),       # High Forehead Edge + Tilt + Extreme Wide Squash
+                    (0.26, -0.40, -0.28, 0.50, 1.76),      # Low Chin Edge + Tilt + Extreme Tall Stretch
+                    (0.0, 0.04, math.pi, 0.22, 0.22),      # 180° Upside-Down + Tiny Micro-Shrink (0.22x)!
+                    (0.0, 0.04, math.pi * 2.0, 2.15, 2.15),# 360° Full Roll Spin + Giant Pop (2.15x)!
+                    (0.0, 0.0, 0.0, 1.0, 1.0),
+                )
+                for idx_f, (nx, ny, rot, sx, sy) in enumerate(front_full):
+                    _key_prop("rbx_face_index", _at(face_seq, idx_f), f)
+                    _key_bone("Face_Ctrl", f, _jitter(nx), _jitter(ny, 0.03), _jitter(rot, 0.05), sx, sy)
+                    f += step
+
+                # 360° Head Orbit Sweep (Right side -> Back of head -> Left side -> Front!)
+                if inc_orbit and inc_motion:
+                    orbit_full = (
+                        (4, 1.06, 0.08, 0.14, 1.12, 0.92),   # 90° Right Side Profile
+                        (5, 2.12, 0.00, 0.00, 1.00, 1.00),   # 180° Back of Head!
+                        (5, 0.85, -0.08, -0.14, 0.92, 1.12), # Smooth sweep back past right cheek
+                        (6, -1.06, 0.08, -0.18, 1.16, 0.88), # 90° Left Side Profile
+                        (6, 0.0, 0.0, 0.0, 1.0, 1.0),        # Return cleanly to Front Center
+                    )
+                    for idx_f, nx, ny, rot, sx, sy in orbit_full:
+                        _key_prop("rbx_face_index", _at(face_seq, idx_f), f)
+                        _key_bone("Face_Ctrl", f, nx, ny, rot, sx, sy)
+                        f += step
+                else:
+                    _key_bone("Face_Ctrl", f, 0.0, 0.0, 0.0, 1.0, 1.0)
+
+            # -----------------------------------------------------------------
+            # STAGE 2: SPLIT EYE + MOUTH (Local shifts + cheek-peek wrap + scale/rot)
+            # -----------------------------------------------------------------
+            if single_eye_seq or mouth_seq:
+                stages_done += 1
+                _key_prop("rbx_face_dual_eyes", False, f)
+                _key_prop("rbx_face_pupil_enabled", False, f)
+                _key_prop("rbx_face_layer_switch", 1, f)
+
+                split_choreo = [
+                    ((0.0, 0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 1.0, 1.0)),
+                    ((-0.24, 0.12, 0.22, 1.65, 0.52), (0.14, -0.10, -0.20, 0.52, 1.72)),
+                    ((0.24, -0.08, -0.24, 0.54, 1.68), (-0.14, 0.10, 0.22, 1.75, 0.48)),
+                    ((0.0, 0.06, 0.0, 0.55, 0.55), (0.0, -0.06, 0.0, 1.62, 1.58)),
+                ]
+                if inc_orbit and inc_motion:
+                    split_choreo.extend([
+                        ((0.92, 0.06, 0.12, 1.12, 0.92), (0.92, -0.04, -0.10, 1.15, 0.88)),   # Side peek Right
+                        ((-0.92, 0.06, -0.12, 0.92, 1.12), (-0.92, -0.04, 0.10, 0.88, 1.15)), # Side peek Left
+                    ])
+                for idx_s, (e_pose, m_pose) in enumerate(split_choreo):
+                    if single_eye_seq:
+                        _key_prop("rbx_eye_index", _at(single_eye_seq, idx_s), f)
+                    if mouth_seq:
+                        _key_prop("rbx_mouth_index", _next_mouth(), f)
+                    _key_bone("Eye_Ctrl", f, _jitter(e_pose[0]), _jitter(e_pose[1], 0.03), _jitter(e_pose[2], 0.04), e_pose[3], e_pose[4])
+                    _key_bone("Mouth_Ctrl", f, _jitter(m_pose[0]), _jitter(m_pose[1], 0.03), _jitter(m_pose[2], 0.04), m_pose[3], m_pose[4])
+                    f += step
+                _reset_bones(f, ("Eye_Ctrl", "Mouth_Ctrl"))
+
+                # Rapid 2-3 frame Micro-Blink double-pulse (stress-tests sub-step delta-frame timing!)
+                if single_eye_seq and blink_eye_slot > 0:
+                    open_eye_s = _at(single_eye_seq, 0)
+                    if open_eye_s == blink_eye_slot and len(single_eye_seq) > 1:
+                        open_eye_s = _at(single_eye_seq, 1)
+                    _key_prop("rbx_eye_index", open_eye_s, f)
+                    f += 3
+                    _key_prop("rbx_eye_index", blink_eye_slot, f)       # Blink 1 (2 frames)
+                    _key_bone("Eye_Ctrl", f, 0.0, -0.04, 0.0, 1.42, 0.44)
+                    f += 2
+                    _key_prop("rbx_eye_index", open_eye_s, f)           # Open (3 frames)
+                    _key_bone("Eye_Ctrl", f, 0.0, 0.02, 0.0, 0.86, 1.32)
+                    f += 3
+                    _key_prop("rbx_eye_index", blink_eye_slot, f)       # Blink 2 (2 frames)
+                    _key_bone("Eye_Ctrl", f, 0.0, -0.04, 0.0, 1.42, 0.44)
+                    f += 2
+                    _key_prop("rbx_eye_index", open_eye_s, f)           # Recover cleanly
+                    _key_bone("Eye_Ctrl", f, 0.0, 0.0, 0.0, 1.0, 1.0)
+                    f += max(4, step // 2)
+
+                # Single-Frame Ultra-Fast Expression Spike (3 consecutive 1-frame swaps — tests frame rounding!)
+                if len(single_eye_seq) >= 3 and len(mouth_seq) >= 3:
+                    for sp_i in range(3):
+                        _key_prop("rbx_eye_index", _at(single_eye_seq, sp_i + 1), f)
+                        _key_prop("rbx_mouth_index", _next_mouth(), f)
+                        f += 1
+                    f += max(3, step // 3)
+
+            # -----------------------------------------------------------------
+            # STAGE 3: MID-ANIMATION BLANK GAP (Tests Original Head.face Restore & Re-Hide!)
+            # -----------------------------------------------------------------
+            stages_done += 1
+            _reset_bones(f, ("Face_Ctrl", "Eye_Ctrl", "Mouth_Ctrl"))
+            _key_prop("rbx_face_dual_eyes", False, f)
+            _key_prop("rbx_face_pupil_enabled", False, f)
+            _key_prop("rbx_face_extra_enabled", False, f)
+            _key_prop("rbx_face_layer_switch", 0, f)
+            _key_prop("rbx_face_index", 0, f)
+            _key_prop("rbx_eye_index", 0, f)
+            _key_prop("rbx_mouth_index", 0, f)
+            f += step
+
+            # -----------------------------------------------------------------
+            # STAGE 3: DUAL EYES (Matched Real L/R Pairs + Wink Mix + Cheek Wrap)
+            # -----------------------------------------------------------------
+            if dual_pair_seq:
+                stages_done += 1
+                _key_prop("rbx_face_pupil_enabled", False, f)
+                _key_prop("rbx_face_layer_switch", 1, f)
+                _key_prop("rbx_face_dual_eyes", True, f)
+
+                dual_choreo = [
+                    # (pair_l_idx, pair_r_idx, L_pose, R_pose, M_pose)
+                    (0, 0, (0.0, 0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 1.0, 1.0)),
+                    (1, 1, (-0.18, 0.12, 0.28, 1.65, 0.48), (0.18, -0.08, -0.28, 0.50, 1.68), (-0.10, -0.06, 0.14, 1.56, 0.58)),
+                    (2, 3, (0.12, -0.08, -0.22, 0.52, 1.64), (-0.12, 0.12, 0.24, 1.66, 0.50), (0.10, 0.06, -0.14, 0.58, 1.60)),  # Funny mixed L/R wink!
+                ]
+                if inc_orbit and inc_motion:
+                    dual_choreo.append(
+                        (3, 3, (0.80, 0.06, 0.10, 1.15, 0.90), (0.80, 0.06, -0.10, 1.15, 0.90), (0.80, -0.04, 0.0, 1.10, 1.10))
+                    )
+                for p_li, p_ri, l_pose, r_pose, m_pose in dual_choreo:
+                    le_s = _at(dual_pair_seq, p_li)[0]
+                    re_s = _at(dual_pair_seq, p_ri)[1]
+                    _key_prop("rbx_left_eye_index", le_s, f)
+                    _key_prop("rbx_right_eye_index", re_s, f)
+                    if mouth_seq:
+                        _key_prop("rbx_mouth_index", _next_mouth(), f)
+                    _key_bone("LeftEye_Ctrl", f, _jitter(l_pose[0], 0.03), _jitter(l_pose[1], 0.03), l_pose[2], l_pose[3], l_pose[4])
+                    _key_bone("RightEye_Ctrl", f, _jitter(r_pose[0], 0.03), _jitter(r_pose[1], 0.03), r_pose[2], r_pose[3], r_pose[4])
+                    _key_bone("Mouth_Ctrl", f, m_pose[0], m_pose[1], m_pose[2], m_pose[3], m_pose[4])
+                    f += step
+                _reset_bones(f, ("LeftEye_Ctrl", "RightEye_Ctrl", "Mouth_Ctrl"))
+                _key_prop("rbx_face_dual_eyes", False, f)
+
+            # -----------------------------------------------------------------
+            # STAGE 4: PUPIL EYE MODE (Real Zill Eye Background + Master & L/R Pupils!)
+            # -----------------------------------------------------------------
+            if pupil_bg_seq and (master_pupil_seq or lr_pupil_pair_seq):
+                stages_done += 1
+                _key_prop("rbx_face_dual_eyes", False, f)
+                _key_prop("rbx_face_layer_switch", 2, f)
+                _key_prop("rbx_face_pupil_enabled", True, f)
+
+                # Beats 1-3: Combined Master Pupil (Zill eye background + Zill EYES_* master pupil)
+                if master_pupil_seq:
+                    _key_prop("rbx_left_pupil_index", 0, f)
+                    _key_prop("rbx_right_pupil_index", 0, f)
+                    master_pupil_choreo = [
+                        (0, 0, (0.0, 0.0, 0.0, 1.0, 1.0), (0.16, 0.10, 0.18, 1.54, 1.54)),
+                        (1, 1, (-0.16, 0.08, -0.12, 1.48, 0.60), (-0.18, -0.10, -0.22, 0.56, 1.60)),
+                    ]
+                    if inc_orbit and inc_motion:
+                        master_pupil_choreo.append(
+                            (1, 2, (0.78, 0.04, 0.08, 1.08, 0.94), (0.16, 0.06, 0.12, 1.18, 1.18))
+                        )
+                    for bg_i, pu_i, e_pose, p_pose in master_pupil_choreo:
+                        _key_prop("rbx_eye_index", _at(pupil_bg_seq, bg_i), f)
+                        _key_prop("rbx_pupil_index", _at(master_pupil_seq, pu_i), f)
+                        if mouth_seq:
+                            _key_prop("rbx_mouth_index", _next_mouth(), f)
+                        _key_bone("Eye_Ctrl", f, e_pose[0], e_pose[1], e_pose[2], e_pose[3], e_pose[4])
+                        _key_bone("Pupil_Ctrl", f, p_pose[0], p_pose[1], p_pose[2], p_pose[3], p_pose[4])
+                        f += step
+
+                # Beats 4-5: Individual Left + Right Pupils (EP*_L/R or Left_/Right_)
+                if lr_pupil_pair_seq:
+                    _key_prop("rbx_pupil_index", 0, f)
+                    _key_bone("Pupil_Ctrl", f, 0.0, 0.0, 0.0, 1.0, 1.0)
+                    indiv_pupil_choreo = (
+                        (2, 0, (-0.14, 0.10, 0.20, 1.62, 0.56), (0.14, -0.08, -0.20, 0.56, 1.62)),
+                        (3, 1, (0.12, -0.10, -0.18, 0.58, 0.58), (-0.12, 0.10, 0.18, 1.58, 1.58)),
+                    )
+                    for bg_i, pair_i, lp_pose, rp_pose in indiv_pupil_choreo:
+                        lp_s, rp_s = _at(lr_pupil_pair_seq, pair_i)
+                        _key_prop("rbx_eye_index", _at(pupil_bg_seq, bg_i), f)
+                        _key_prop("rbx_left_pupil_index", lp_s, f)
+                        _key_prop("rbx_right_pupil_index", rp_s, f)
+                        if mouth_seq:
+                            _key_prop("rbx_mouth_index", _next_mouth(), f)
+                        _key_bone("Eye_Ctrl", f, 0.0, 0.0, 0.0, 1.0, 1.0)
+                        _key_bone("LeftPupil_Ctrl", f, lp_pose[0], lp_pose[1], lp_pose[2], lp_pose[3], lp_pose[4])
+                        _key_bone("RightPupil_Ctrl", f, rp_pose[0], rp_pose[1], rp_pose[2], rp_pose[3], rp_pose[4])
+                        f += step
+
+                _reset_bones(f, ("Eye_Ctrl", "Pupil_Ctrl", "LeftPupil_Ctrl", "RightPupil_Ctrl"))
+                _key_prop("rbx_pupil_index", 0, f)
+                _key_prop("rbx_left_pupil_index", 0, f)
+                _key_prop("rbx_right_pupil_index", 0, f)
+                _key_prop("rbx_face_pupil_enabled", False, f)
+
+            # -----------------------------------------------------------------
+            # STAGE 6: MULTI-FX STACK (1-3 Concurrent Extra Layers + Split & Full Finale!)
+            # -----------------------------------------------------------------
+            if inc_extra and extra_seq:
+                stages_done += 1
+                active_fx_cnt = max(1, min(target_extra_layers, int(getattr(owner, "rbx_extra_layer_count", 1))))
+                _key_prop("rbx_face_dual_eyes", False, f)
+                _key_prop("rbx_face_pupil_enabled", False, f)
+                _key_prop("rbx_face_layer_switch", 1, f)
+                _key_prop("rbx_face_extra_enabled", True, f)
+
+                # Each beat: (layer_switch, base_pose, per_layer_list[(fx_idx, (nx, ny, rot, sx, sy))])
+                fx_choreo = (
+                    (
+                        1,
+                        (-0.10, 0.04, 0.08, 1.32, 0.72),
+                        [
+                            (0, (-0.24, 0.16, 0.24, 1.56, 1.56)),     # FX #1: Left-Up Giant Pop
+                            (1, (0.24, 0.14, -0.22, 1.58, 0.56)),     # FX #2: Right-Up Wide Squash
+                            (-1, (0.0, 0.0, 0.0, 1.0, 1.0)),          # FX #3: Off on Beat 1 (staggered entry)
+                        ],
+                    ),
+                    (
+                        1,
+                        (0.65 if inc_orbit else 0.16, -0.04, -0.10, 0.68, 1.42),
+                        [
+                            (2, (0.22, -0.12, -0.26, 1.68, 0.50)),    # FX #1: Right-Down Extreme Squash
+                            (3, (-0.22, -0.10, 0.28, 0.52, 1.68)),    # FX #2: Left-Down Extreme Stretch
+                            (4, (0.0, 0.22, 0.16, 1.52, 1.52)),       # FX #3: Top-Center Simultaneous 3rd Layer!
+                        ],
+                    ),
+                    (
+                        0,
+                        (-0.75 if inc_orbit else 0.10, 0.04, 0.10, 1.42, 0.68),
+                        [
+                            (5, (-0.75 if inc_orbit else -0.18, 0.12, 0.18, 0.58, 1.58)),  # FX #1: Orbit Wrap Left
+                            (1, (0.0, 0.08, -0.18, 1.62, 1.62)),                            # FX #2: Front Center Giant Pop
+                            (2, (0.75 if inc_orbit else 0.20, -0.10, 0.22, 1.52, 0.58)),   # FX #3: Orbit Wrap Right
+                        ],
+                    ),
+                )
+                for beat_i, (sw_val, base_pose, fx_layers_beat) in enumerate(fx_choreo):
+                    _key_prop("rbx_face_layer_switch", sw_val, f)
+                    if sw_val == 0 and face_seq:
+                        _key_prop("rbx_face_index", _at(face_seq, 6), f)
+                        _key_bone("Face_Ctrl", f, base_pose[0], base_pose[1], base_pose[2], base_pose[3], base_pose[4])
+                    else:
+                        if single_eye_seq:
+                            _key_prop("rbx_eye_index", _at(single_eye_seq, beat_i + 3), f)
+                        if mouth_seq:
+                            _key_prop("rbx_mouth_index", _next_mouth(), f)
+                        _key_bone("Eye_Ctrl", f, base_pose[0], base_pose[1], base_pose[2], base_pose[3], base_pose[4])
+                        _key_bone("Mouth_Ctrl", f, base_pose[0], -base_pose[1], -base_pose[2], 1.0, 1.0)
+                    for ei in range(1, active_fx_cnt + 1):
+                        fx_idx, fx_pose = fx_layers_beat[ei - 1]
+                        prop_n = "rbx_extra_index" if ei == 1 else f"rbx_extra_index_{ei}"
+                        bone_n = shader_setup.extra_bone_name(ei)
+                        slot_val = _at(extra_seq, fx_idx) if fx_idx >= 0 else 0
+                        if hasattr(owner, prop_n):
+                            _key_prop(prop_n, slot_val, f)
+                        _key_bone(bone_n, f, fx_pose[0], fx_pose[1], fx_pose[2], fx_pose[3], fx_pose[4])
+                    f += step
+
+                fx_reset_bones = ["Face_Ctrl", "Eye_Ctrl", "Mouth_Ctrl"] + [
+                    shader_setup.extra_bone_name(ei) for ei in range(1, active_fx_cnt + 1)
+                ]
+                _reset_bones(f, tuple(fx_reset_bones))
+                for ei in range(1, active_fx_cnt + 1):
+                    prop_n = "rbx_extra_index" if ei == 1 else f"rbx_extra_index_{ei}"
+                    if hasattr(owner, prop_n):
+                        _key_prop(prop_n, 0, f)
+                _key_prop("rbx_face_extra_enabled", False, f)
+
+            # -----------------------------------------------------------------
+            # STAGE 7: HARD-CUT GHOSTING STRESS (Full -> Dual -> Pupil -> Multi-FX @ 4F)
+            # Tests simultaneous mode + texture + CFrame + scale hard cuts for 1F ghosting!
+            # -----------------------------------------------------------------
+            hc_step = max(3, min(4, step // 2))
+            if face_seq and dual_pair_seq and pupil_bg_seq:
+                stages_done += 1
+                # Hard Cut 1: Full Face extreme left/wide
+                _key_prop("rbx_face_dual_eyes", False, f)
+                _key_prop("rbx_face_pupil_enabled", False, f)
+                _key_prop("rbx_face_extra_enabled", False, f)
+                _key_prop("rbx_face_layer_switch", 0, f)
+                _key_prop("rbx_face_index", _at(face_seq, 2), f)
+                _key_bone("Face_Ctrl", f, -0.35, 0.15, 0.45, 1.65, 0.55)
+                f += hc_step
+                # Hard Cut 2: Instant Dual Eyes extreme right/tall
+                _key_prop("rbx_face_layer_switch", 1, f)
+                _key_prop("rbx_face_dual_eyes", True, f)
+                _key_prop("rbx_left_eye_index", _at(dual_pair_seq, 0)[0], f)
+                _key_prop("rbx_right_eye_index", _at(dual_pair_seq, 1)[1], f)
+                if mouth_seq:
+                    _key_prop("rbx_mouth_index", _next_mouth(), f)
+                _key_bone("LeftEye_Ctrl", f, 0.25, -0.12, -0.35, 0.55, 1.65)
+                _key_bone("RightEye_Ctrl", f, -0.25, 0.12, 0.35, 1.65, 0.55)
+                f += hc_step
+                # Hard Cut 3: Instant Pupil + Multi-FX burst
+                _key_prop("rbx_face_dual_eyes", False, f)
+                _key_prop("rbx_face_layer_switch", 2, f)
+                _key_prop("rbx_face_pupil_enabled", True, f)
+                _key_prop("rbx_eye_index", _at(pupil_bg_seq, 0), f)
+                if master_pupil_seq:
+                    _key_prop("rbx_pupil_index", _at(master_pupil_seq, 0), f)
+                _key_bone("Eye_Ctrl", f, 0.0, 0.0, 0.0, 1.40, 0.70)
+                _key_bone("Pupil_Ctrl", f, 0.20, -0.15, 0.50, 1.50, 1.50)
+                if inc_extra and extra_seq:
+                    _key_prop("rbx_face_extra_enabled", True, f)
+                    _key_prop("rbx_extra_index", _at(extra_seq, 0), f)
+                    _key_bone("Extra_Ctrl", f, 0.0, 0.24, -0.50, 1.60, 1.60)
+                f += hc_step
+                # Clean zero-out after hard-cut burst
+                _key_prop("rbx_face_pupil_enabled", False, f)
+                _key_prop("rbx_face_extra_enabled", False, f)
+                _key_prop("rbx_pupil_index", 0, f)
+                _key_prop("rbx_extra_index", 0, f)
+                _key_prop("rbx_face_layer_switch", 0, f)
+                _key_prop("rbx_face_index", _at(face_seq, 0), f)
+                _reset_bones(f)
+                f += max(4, step // 2)
+
+            # Clean resting tail frame
+            end_f = max(start_f + step, f)
+            _reset_bones(end_f)
+
+            # Automatically enable all export channels (including Scale!) so immediate JSON export includes everything
+            scene.rbx_export_face = True
+            scene.rbx_export_eye = True
+            scene.rbx_export_mouth = True
+            scene.rbx_export_extra = True
+            scene.rbx_export_transforms = True
+            scene.rbx_export_scale = True
+            scene.frame_end = end_f
+
+            enforce_constant_slot_keyframes(owner)
+        finally:
+            scene.rbx_face_autokey = prev_autokey
+            scene.tool_settings.use_keyframe_insert_auto = prev_bl_autokey
+
+        scene.frame_set(start_f)
+        owner.update_tag()
+        rig_obj.update_tag()
+        if context.screen:
+            for area in context.screen.areas:
+                area.tag_redraw()
+
+        diag_log(
+            "StressTest",
+            f"OK head={head.name} fps={int(getattr(scene.render, 'fps', 30))} stages={stages_done} keys={total_keys} range=F{start_f}..F{end_f} extraLayers={int(getattr(owner, 'rbx_extra_layer_count', 1))}",
+        )
+        self.report(
+            {'INFO'},
+            i18n.t("test_gen_ok", context, stages=stages_done, keys=total_keys, s=start_f, e=end_f),
+        )
+        return {'FINISHED'}
+
+
+class RBXFA_OT_ToggleLiveBridge(bpy.types.Operator):
+    bl_idname = "rbxfa.toggle_live_bridge"
+    bl_label = "Start / Stop Live Studio Bridge"
+    bl_description = "Start or stop the local Kanır Live Studio Bridge (127.0.0.1:28766) for 1-click pulling from Roblox Studio"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        if live_bridge.is_running():
+            live_bridge.stop_bridge()
+            self.report({'INFO'}, "Kanır Live Bridge stopped.")
+        else:
+            ok, msg = live_bridge.start_bridge()
+            if ok:
+                self.report({'INFO'}, f"Kanır Live Bridge active ({msg})")
+            else:
+                self.report({'ERROR'}, f"Kanır Live Bridge error: {msg}")
+                return {'CANCELLED'}
+        if context.screen:
+            for area in context.screen.areas:
+                area.tag_redraw()
+        return {'FINISHED'}
+
+
 CLASSES = (
     RBXFA_OT_SetupHead,
+    RBXFA_OT_ToggleLiveBridge,
     RBXFA_OT_ClearRigOverride,
     RBXFA_OT_CopyRigDiagnostic,
+    RBXFA_OT_CopyDiagLog,
+    RBXFA_OT_GenerateFullTestAnim,
+    RBXFA_OT_ClearFullTestAnim,
     RBXFA_OT_SetLayerSwitch,
     RBXFA_OT_SelectSlot,
     RBXFA_OT_ToggleSelectPng,

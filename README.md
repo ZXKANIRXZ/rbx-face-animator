@@ -5,8 +5,8 @@
 <h1 align="center">Kanır RBX Face Animator &amp; Kanır RBX Face Importer</h1>
 
 <p align="center">
-  <strong>Blender Add-on <code>v3.19.0</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
-  <strong>Roblox Studio Plugin <code>v5.17</code></strong> &nbsp;·&nbsp;
+  <strong>Blender Add-on <code>v3.28.0</code></strong> (Blender 4.2+ &amp; 5.x) &nbsp;·&nbsp;
+  <strong>Roblox Studio Plugin <code>v5.50</code></strong> &nbsp;·&nbsp;
   <strong>Runtime <code>RBXFacePlayer v4.14</code></strong>
 </p>
 
@@ -36,7 +36,29 @@
 
 I originally made this add-on just to add 2D Roblox face animations to my own Blender animations and short films. As I kept working on it, it grew way past what I originally planned, so I decided to put it on GitHub and build a Roblox Studio plugin to go with it.
 
-Basically, it lets you animate 2D faces, eyes, moving pupils, mouths, and FX on **R6 and R15** rigs directly inside Blender, then bring those animations straight into Roblox Studio for **short films, in-game cutscenes, or Eclipse Animator** — without having to rig faces from scratch or manually keyframe decals one by one.
+Basically, it lets you animate 2D faces, eyes, moving pupils, mouths, and multi-layer FX on **R6 and R15** rigs (including **IK/FK** community rigs) directly inside Blender, pull **Body + Face together in 1 click** over a live localhost bridge, and inject straight into **all 5 major Roblox Studio animation plugins** — **Eclipse Animator, Apex Animator, Phase Animator, STYL Animator, and Moon Animator 2** — or bake self-contained **in-game Cutscene Packs** without manually rigging faces or keyframing decals one by one.
+
+---
+
+## All 5 Studio Animation Plugins &amp; In-Game Export Support
+
+<p align="center">
+  <img src="docs/media/all_animators_support.jpg" width="68%" alt="Kanır RBX Face Importer — Supports Eclipse, Apex, Phase, STYL, and Moon Animator 2" />
+</p>
+
+Every animator below supports **1-click Body + Face injection** (R6, R15, and IK/FK rigs) with automatic **Smart FPS detection** (`24 / 30 / 60 FPS` non-destructive Blender Re-Pull):
+
+| Studio Animator | Body + Face Injection | Native In-Game Face Export? | Recommended In-Game Workflow |
+|---|:---:|:---:|---|
+| **☀ Eclipse Animator** | ✅ Full *(R6 &amp; R15)* | ✅ **Yes** (`EclipseCutscenes` + `EclipseCutsceneRuntime`) | Edit in Eclipse &amp; export directly with Eclipse's built-in cutscene exporter, or use our Cutscene Pack. |
+| **⚡ Apex Animator** | ✅ Full *(R6 &amp; R15 · lossless optimized)* | ✅ **Yes** (`ApexEngine` + `ApexAnimations` + `CurveAnimation`) | Edit in Apex &amp; export directly via Apex, or use our Cutscene Pack. |
+| **★ STYL Animator** | ✅ Full *(R6 &amp; R15 · lossless optimized)* | ✅ **Yes** (`ReplicatedStorage["Styl Animations"]`) | Edit in STYL &amp; export directly via STYL, or use our Cutscene Pack. |
+| **◈ Phase Animator** | ✅ Full *(R6 &amp; R15 · 180 KB chunked)* | ⚠️ **Motor6D `KeyframeSequence` only** *(Phase native export does not export decals)* | Edit freely in Phase, then click our built-in **`🎬 Bake Cutscene Pack from Phase Save (In-Game)`** button! |
+| **☾ Moon Animator 2** | ✅ Full *(R6 &amp; R15)* | ⚠️ **Motor6D `KeyframeSequence` only** *(Moon `Export Rigs` does not export decals)* | Edit freely in Moon, then click our built-in **`🎬 Bake Cutscene Pack from Moon Save (In-Game)`** button! |
+
+> [!TIP]
+> **Why the Save → Cutscene Pack buttons for Moon &amp; Phase?**  
+> Because Moon Animator 2's native `Export Rigs` and Phase Animator's native `KeyframeSequence` export only save joint transforms and skip `Decal` properties in-game. Our built-in **Bake Cutscene Pack from Moon/Phase Save** buttons read your edited Moon or Phase save directly and generate a ready-to-play `ReplicatedStorage.RBXCutscenes.<Name>` folder (`BodyAnim` + `FaceData` + `FaceAssets` + `Play`) in 1 click!
 
 ---
 
@@ -85,24 +107,32 @@ Left: **Blender Viewport** · Right: **Roblox Studio** *(real-time playback, zer
   <img src="docs/media/banners/features.webp" width="100%" alt="Features" />
 </p>
 
-### Blender Add-on (`v3.19.0` · `kanir_rbx_face_animator`)
-- **Universal R6, R15 &amp; IK/FK Rigging (`rig_resolver.py`):** Non-destructive setup that never touches your body Armature keyframes. Auto-detects `FRONT` orientation, dual-armature &amp; IK/FK community rigs (**Aeresei R6 V2.5**, **MrXen0 R15 v1.2**, `rbxmonkey`, and standard Roblox rigs), hides baked head faces automatically, keeps pose-invariant scale during flips/headstands, and includes a manual **Custom Rig Override** picker.
+### Blender Add-on (`v3.28.0` · `kanir_rbx_face_animator`)
+- **Universal R6, R15 &amp; IK/FK Rigging (`rig_resolver.py`):** Non-destructive setup that never touches your body Armature keyframes. Auto-detects `FRONT` orientation, dual-armature &amp; IK/FK community rigs (**Aeresei R6 V2.5**, **MrXen0 R15 v1.2**, **RBXMonkey**, and standard Roblox rigs), hides baked head faces automatically, keeps pose-invariant scale during flips/headstands, and includes a manual **Custom Rig Override** picker.
+- **Kanır Live Studio Bridge (`live_bridge.py`):** One-click localhost HTTP bridge (main-thread safe via `bpy.app.timers`) so Roblox Studio can pull **Face Only** or **Body + Face together** (via installed **RBXMonkey**) with zero manual copy-paste!
+- **Non-Destructive Smart FPS Resampling (`24 / 30 / 60 FPS`):** When Studio requests a different FPS to match a target animator save, Blender evaluates F-Curve subframes (`frame_set(int, subframe)`) and thins dense body keys non-destructively — preserving exact duration without ever modifying your Blender scene FPS or keyframes.
+- **Non-Freezing 1-Pass JSON Baking + Progress Bar:** Evaluates all active face bones in a single pass (~10× faster on multi-channel / Multi-FX rigs) with a smooth modal progress bar (`ESC` to cancel) right beneath **Copy for Studio**.
 - **Graph Editor Curve &amp; Constraint-Accurate Export:** Automatically bakes non-linear Graph Editor curves (**Bezier / Ease, Bounce, Elastic, Back, Constant/Stepped**, and active **F-Curve modifiers** like Noise) with smart error-bounded thinning and post-constraint limit clamping so Blender and Studio match 1:1.
 - **3D Look-At Target:** Constraint-based `RBX_LookTarget` sphere so eyes &amp; pupils naturally track any 3D point or camera, with `CONSTANT` auto-keyed Influence + quick **`0` / `1`** toggle buttons, `CONSTANT` Lock/Unlock Camera, and 1:1 export to Studio.
 - **Smart Auto-Key, Auto-Blink &amp; Idle Face Loop:** Auto-Key starts ON with `LocRotScale` keying protection, automatically anchors `CONSTANT` expression slots on mode/Dual-Eye switches, and auto-switches `Solid`/`Wireframe` viewports to `Material Preview`. Also generates natural Auto-Blinks (with Pupil Hide) and custom-order Idle Loops.
-- **Expression Presets:** Save, load, and share versioned expression preset codes with instant frame-accurate keyframing.
-- **Nested Folder Catalog Gallery:** Collapsible folder tree supporting unlimited nested subfolders inside `faces/`, `eyes/`, `mouths/`, `extras/`, and `pack/`, with persistent tree state &amp; **`Remember Last`**, Pick-Up &amp; Drop moving (`GRIP`), and a Thumbnail Background Switcher.
-- **Multi-Character Isolation:** Native `PointerProperty` scene-wide one-click isolation so duplicated rigs (`Duplicate Collection`, `Shift+D`, `Ctrl+C/V`) never conflict.
-- **Bilingual UI:** Switch between **English** and **Turkish** anytime inside the panel.
+- **Settings Tab, Stress-Test Generator &amp; Debug Logger:** Dedicated Settings tab with **TR/EN** language switcher, 1-click **Auto Full Test Animation** (7-stage coverage: Full, Split, Micro-Blinks, Blank Gap, Dual Eyes, Pupil, Multi-FX, 360° orbit &amp; hard cuts), and **Copy Debug Log**.
+- **Expression Presets &amp; Nested Folder Catalog Gallery:** Shareable preset codes, unlimited nested subfolders (`faces/`, `eyes/`, `mouths/`, `extras/`, `pack/`), persistent tree state + **`Remember Last`**, Pick-Up &amp; Drop moving (`GRIP`), and Multi-Character Isolation.
 
 ![Blender Face Rig Preview](docs/images/blender_face_rig.png)
 
-### Roblox Studio Plugin (`v5.17` · `KanirRBXFaceStudio.rbxmx` · `RBXFacePlayer v4.14`)
-- **1:1 Blender ↔ Studio Parity (R6 &amp; R15):** Supports both classic `SpecialMesh` heads and modern R15 `MeshPart` heads with calibrated scale, orbit radius, depth ordering, and clean Dual-Eyes / Pupil isolation.
-- **Live Preview, Preload &amp; Video-Style Scrubber:** Real-time top status strip (`Rig` · `JSON` · `Body`), automatic `Decal` preloading with progress bar, frame-by-frame stepping (`-1F` / `+1F`), unlimited JSON length (chunked storage), and full one-click **`↺ Reset Rig & Face`**.
+### Roblox Studio Plugin (`v5.50` · `KanirRBXFaceStudio.rbxmx` · `RBXFacePlayer v4.14`)
+- **1:1 Blender ↔ Studio Parity (R6, R15 &amp; IK/FK):** Supports both classic `SpecialMesh` heads and modern R15 `MeshPart` heads with calibrated scale, orbit radius, depth ordering, unique `RBX*FaceDecal` layer naming, clean Dual-Eyes / Pupil / Multi-FX isolation, and automatic **IK/FK control-bone filtering** (drops non-Roblox Blender helper bones like `*-IK`, `*-Pole`, `MasterControl` so saves stay lean and clean).
+- **Kanır Live Studio Bridge (1-Click Body + Face Pull):** Pull **Face Only** or **Body + Face together** directly from Blender (`🔥 Pull Body + Face (RBXMonkey)`) without auto-playing or wiping your workflow. Shows a live cyan **`⚡ Pulled`** badge + **`✓ JSON: XX.XXs · XX FPS · XXXF · X FX`** indicator; pressing **`▶ Face Preview`** automatically runs synchronized Body + Face preview, and **`X Clear`** restores your previous JSON cleanly.
+- **Smart Save FPS Detection &amp; Mismatch Guard Modal:** Displays live **`[XX FPS]`** tags on every animator save row. If your pulled animation FPS differs from the target save's FPS (e.g. `30 FPS` vs `60 FPS` or `24 FPS`), a modal pops up letting you either **⚡ Re-Pull at Target FPS &amp; Auto-Inject** (non-destructively from Blender) or **▶ Inject As-Is**.
+- **All 5 Studio Animators — Native Body + Face Injection (All `xpcall`-Protected):**
+  - **☀ Eclipse Animator:** Injects R6 &amp; R15 Body + Face Motor6D motion, 2D Scale, and `EclipseProperties` (`Texture`, `Transparency`, `OrigFace_Hide`) directly into `Eclipse Animator Saves`.
+  - **⚡ Apex Animator:** Injects Zstd + Base64 JSON (`__ApexAnimatorSaves`) with **lossless curve simplification** (up to ~50–60% smaller saves &amp; curves), continuous 360° Euler unwrap, 2D Scale, Body + Face, and `Head.face` hiding.
+  - **◈ Phase Animator (`PhaseCompactV2`):** Full Body + Face injection into `ServerStorage.PhaseAnimatorSaves` with delta-frame timestamps, safe Body hold deduplication, slot-10 `Motor6D.C1`, 180 KB `DataChunks`, DJB2 `ContentHash`, `PhaseRefLedger` attributes, plus **🎬 Bake Cutscene Pack from Phase Save (In-Game)**.
+  - **★ STYL Animator:** Full Body + Face injection into `ServerStorage.StylAnimator["Rig Animations"]` (`Data_1..N` 180 KB chunks + `Scene` manifest) with **lossless collinear keyframe optimization** (~40–60% lighter tracks) and automatic `Live` collab cleanup.
+  - **☾ Moon Animator 2:** Full Body + Face injection into `ServerStorage.MoonAnimator2Saves` (`Rig/_joint` with `_hier`, `Decal.Texture/Transparency`, `BasePart.Size`, R6 &amp; R15), plus **🎬 Bake Cutscene Pack from Moon Save (In-Game)**.
+- **Live Preview, GPU Texture Preloader &amp; Saved Pack JSON Preview:** Sticky GPU texture warmer (`1x1` live `ImageLabel` + `PreloadAsync`), frame-by-frame stepping (`-1F` / `+1F`), and automatic JSON panel preview + auto-restore when previewing Saved Cutscene Packs.
 - **Unified Cutscene Packs (`ReplicatedStorage.RBXCutscenes`):** Bundles Body `KeyframeSequence`, Blender `FaceData`, preloaded `FaceAssets`, and a ready-to-use `Play` module into a single folder — works immediately in Studio Playtest (`F5`) even before publishing the body animation.
-- **Eclipse Animator Integration:** Injects both R6 &amp; R15 Motor6D motion and `EclipseProperties` (`Texture` + `OrigFace_Hide`) directly into Eclipse Animator saves, or pulls Eclipse animations into a Cutscene Pack.
-- **Built-in Facepack PNG Exporter (Tab 2):** Exports Studio Decal facepacks to transparent `Name_AssetID.png` files via a local `localhost:28765` dual-stack bridge (Creator Store HTTP compatible), with an optional **Keep Subfolders** toggle.
+- **Built-in Facepack PNG Exporter (Tab 2):** Exports Studio Decal facepacks to transparent `Name_AssetID.png` files via a local bridge (Creator Store HTTP compatible), with an optional **Keep Subfolders** toggle.
 
 ![Eclipse Animator Face Timeline](docs/images/eclipse_face_animation.jpg)
 
@@ -216,12 +246,12 @@ FP.ResetFace(characterRig)
 - **Blender (`4.2+` / `5.x`):** Download the latest `kanir_rbx_face_animator_*.zip` from [GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) → in Blender open **Edit → Preferences → Get Extensions → ▾ (top right) → Install from Disk...** *(bundled community face packs are included inside `pack/`!)*.
 - **Roblox Studio (1-Click — Recommended):** Install directly from the **[Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta)** *(or manually download `KanirRBXFaceStudio.rbxmx` into `%LOCALAPPDATA%\Roblox\Plugins\` and reopen Studio)*.
 
-### 2. Animate & Export
-1. **Blender:** Select your R6 or R15 Rig → open **Kanır Face** (`N` panel) → choose **Hybrid** (or Full / Split / Pupil Eye) → animate expressions & control bones → click **Copy for Studio**.
+### 2. Animate &amp; Export
+1. **Blender:** Select your R6 or R15 Rig → open **Kanır Face** (`N` panel) → choose **Hybrid** (or Full / Split / Pupil Eye) → animate expressions &amp; control bones → enable **Start Live Bridge** in the Export tab *(or click **Copy for Studio** for manual JSON paste)*.
 2. **Roblox Studio (`Kanır Face Importer`):**
    - **Card 1:** Select your Rig → choose **`⚙ Motor6D`** (or `✨ Clean Decal`) → **Setup Face System on Rig**.
-   - **Card 2:** Paste JSON (`Ctrl+V`) → **▶ Face Preview**.
-   - **Card 3:** Bind your body `KeyframeSequence` → **▶ Preview Both (Body+Face)** → **🎬 Create Cutscene Pack** *(or inject into Eclipse Animator)*.
+   - **Card 2:** Click **`🔥 Pull Body + Face (RBXMonkey)`** *(or `⚡ Pull Face` / paste JSON with `Ctrl+V`)* → click **▶ Face Preview** to watch Body + Face synced live. *(Note: On your first Live Bridge pull, Roblox Studio will ask once to allow local HTTP requests — everything stays 100% local on your PC.)*
+   - **Card 3:** Create a **🎬 Cutscene Pack** for in-game use — or inject Body + Face directly into **Eclipse**, **Apex**, **Phase**, **STYL**, or **Moon Animator 2** (with automatic Smart FPS mismatch detection &amp; 1-click Re-Pull!).
 
 ---
 
@@ -321,9 +351,15 @@ Click any slide below to view it full-size:
 
 Tools, rigs, and face packs built by the Roblox community that work alongside **Kanır RBX Face Animator &amp; Importer**:
 
-### Compatible Studio Animators &amp; Importers
-- **[Eclipse Animator](https://create.roblox.com/store/asset/86116556258301/Eclipse-Animator)** *(by **@riftkuro**)* — **Direct Face Injection:** Injects R6 &amp; R15 `Motor6D` face transforms and `EclipseProperties` (`Texture` + `OrigFace_Hide`) straight into Eclipse Animator saves, or pulls Eclipse body animations into a Cutscene Pack.
-- **[RBXMonkey — Blender Animations](https://create.roblox.com/store/asset/16708835782/RBXMonkey-Blender-Animations)** *(by **Cautioned** · [GitHub](https://github.com/Cautioned/Blender-Animations-Plugin) · [Original DevForum Thread](https://devforum.roblox.com/t/blender-rig-exporter-animation-importer/34729))* — **Body Rig &amp; Animation Bridge:** Export R6/R15 characters to Blender and import body `KeyframeSequence` animations back into Studio, then pair them with **Kanır RBX Face Animator** for synchronized body + face cutscenes.
+### Compatible Studio Animators &amp; Bridges (Credits)
+All credit for these animation plugins and bridges belongs to their respective creators — **Kanır RBX Face Importer** integrates with their save formats and workflows so animators can use whichever tool they prefer:
+
+- **[Eclipse Animator](https://create.roblox.com/store/asset/86116556258301/Eclipse-Animator)** *(by **@riftkuro**)* — **Full Body + Face Injection &amp; Native Cutscene Export:** Injects R6 &amp; R15 Body + Face `Motor6D` transforms, 2D Scale, and `EclipseProperties` (`Texture`, `Transparency`, `OrigFace_Hide`) straight into Eclipse saves.
+- **[Apex Animator](https://apexanimator.com)** *(by **@codedtocode** · Roblox Creator Store &amp; DevForum)* — **Full Body + Face Injection &amp; Native `ApexEngine` Export:** Injects lossless-optimized Zstd/Base64 curves, 2D Scale, and `Head.face` hiding directly into `__ApexAnimatorSaves`.
+- **[Phase Animator](https://create.roblox.com/store/asset/130301148315515/Phase-Animator)** *(by **@aaronalmendarew10998** / Phase Animator Team)* — **Full Body + Face Injection (`PhaseCompactV2`) + Built-in Save → Cutscene Pack:** Injects chunked `DataChunks` + `PhaseRefLedger` saves directly into `PhaseAnimatorSaves`, and converts edited Phase saves into playable in-game `RBXCutscenes` packs.
+- **[STYL Animator](https://stylanimator.netlify.app)** *(STYL:Animator — Roblox Studio animation &amp; VFX suite)* — **Full Body + Face Injection &amp; Native `Styl Animations` Export:** Injects lossless-optimized `Data_1..N` chunks and `Scene` manifests directly into `ServerStorage.StylAnimator["Rig Animations"]`.
+- **[Moon Animator 2](https://create.roblox.com/store/asset/4725618216/Moon-Animator-2)** *(by **@xsixx**)* — **Full Body + Face Injection + Built-in Save → Cutscene Pack:** Injects `Rig/_joint` + `Decal` + `Size` tracks directly into `ServerStorage.MoonAnimator2Saves`, and converts edited Moon saves into playable in-game `RBXCutscenes` packs.
+- **[RBXMonkey — Blender Animations](https://create.roblox.com/store/asset/16708835782/RBXMonkey-Blender-Animations)** *(by **Cautioned** · [GitHub](https://github.com/Cautioned/Blender-Animations-Plugin) · [Original DevForum Thread by Den_S](https://devforum.roblox.com/t/blender-rig-exporter-animation-importer/34729))* — **Live Body Rig &amp; Animation Bridge:** Export R6/R15/IK-FK rigs to Blender and power our 1-click **`🔥 Pull Body + Face (RBXMonkey)`** live sync straight into Studio (requires RBXMonkey installed in Blender).
 
 ### Tested IK/FK Blender Rigs *(download separately from their creators)*
 - **[Aeresei R6 IK + FK Blender Rig (V2.5)](https://devforum.roblox.com/t/r6-ik-fk-blender-rig-v222/3586405)** *(by **Aeresei** · MIT)* — Auto-detected dual-armature support (`Head_MBlocky` + `InternalArmature`), hides the baked head face without affecting torso/limb materials, and keeps `RigUtilities.py` working.
