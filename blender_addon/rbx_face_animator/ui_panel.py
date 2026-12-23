@@ -185,7 +185,7 @@ def _draw_png_bridge_box(layout, tr):
 
 
 class RBXFA_PT_MainPanel(bpy.types.Panel):
-    bl_label = "Kanır RBX Face Animator v3.26.0"
+    bl_label = "Kanır RBX Face Animator v3.28.0"
     bl_idname = "RBXFA_PT_main_panel"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'

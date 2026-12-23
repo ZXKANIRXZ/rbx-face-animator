@@ -73,7 +73,7 @@ def _get_addon_version_str():
     try:
         pkg = __package__
         m = sys.modules.get(pkg)
-        v = getattr(m, "bl_info", {}).get("version", (3, 26, 0))
+        v = getattr(m, "bl_info", {}).get("version", (3, 28, 0))
         return ".".join(str(x) for x in v)
     except Exception:
         return "3.28.0"
