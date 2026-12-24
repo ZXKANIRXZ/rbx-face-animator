@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta"><strong>Roblox Creator Store (1-Click Studio Plugin)</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest"><strong>Download Blender Add-on (.zip)</strong></a>
+  <a href="https://github.com/ZXKANIRXZ/kanir-rbx-face-animator/releases/latest"><strong>Download Blender Add-on (.zip)</strong></a>
   &nbsp;·&nbsp;
   <a href="#visual-guides--tutorials"><strong>Visual Guides (PDF)</strong></a>
 </p>
@@ -22,10 +22,10 @@
 > ### BETA NOTICE — PLEASE READ FIRST
 > This project is currently in **Beta**. I've tested it on my own setup with R6 and R15 rigs, **but it hasn't been long-term tested on other PCs, Blender setups, or across every export style yet.**
 >
-> If you run into any bugs, weird export behavior, or broken workflows, please let me know via **[GitHub Issues](https://github.com/ZXKANIRXZ/rbx-face-animator/issues)**, on the **DevForum thread**, or on **Discord** — I'll fix and push updates as quickly as I can.
+> If you run into any bugs, weird export behavior, or broken workflows, please let me know via **[GitHub Issues](https://github.com/ZXKANIRXZ/kanir-rbx-face-animator/issues)**, on the **DevForum thread**, or on **Discord** — I'll fix and push updates as quickly as I can.
 
 <p align="center">
-  <img src="docs/media/showcase.webp" width="100%" alt="Kanır RBX Face Animator — Blender to Roblox Studio & Eclipse Animator Showcase" />
+  <img src="docs/media/showcase.webp" width="100%" alt="Kanır RBX Face Animator — Blender to Roblox Studio &amp; All 5 Animators Showcase" />
 </p>
 
 ---
@@ -242,8 +242,8 @@ FP.ResetFace(characterRig)
   <img src="docs/media/banners/quick_start.webp" width="100%" alt="Quick Start" />
 </p>
 
-### 1. Download & Install ([GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) · [Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta))
-- **Blender (`4.2+` / `5.x`):** Download the latest `kanir_rbx_face_animator_*.zip` from [GitHub Releases](https://github.com/ZXKANIRXZ/rbx-face-animator/releases/latest) → in Blender open **Edit → Preferences → Get Extensions → ▾ (top right) → Install from Disk...** *(bundled community face packs are included inside `pack/`!)*.
+### 1. Download & Install ([GitHub Releases](https://github.com/ZXKANIRXZ/kanir-rbx-face-animator/releases/latest) · [Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta))
+- **Blender (`4.2+` / `5.x`):** Download the latest `kanir_rbx_face_animator_*.zip` from [GitHub Releases](https://github.com/ZXKANIRXZ/kanir-rbx-face-animator/releases/latest) → in Blender open **Edit → Preferences → Get Extensions → ▾ (top right) → Install from Disk...** *(bundled community face packs are included inside `pack/`!)*.
 - **Roblox Studio (1-Click — Recommended):** Install directly from the **[Roblox Creator Store](https://create.roblox.com/store/asset/127568422142359/KanirRBXFaceImporter-beta)** *(or manually download `KanirRBXFaceStudio.rbxmx` into `%LOCALAPPDATA%\Roblox\Plugins\` and reopen Studio)*.
 
 ### 2. Animate &amp; Export
