@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-> Illustrated walkthrough for **Blender Add-on `v3.18.5`** & **Roblox Studio Plugin `v5.16`** (`RBXFacePlayer v4.13`).
+> Illustrated walkthrough covering the core Blender &amp; Roblox Studio buttons *(slides captured on `v3.18.5 / v5.16`; see [README](../README.md) for newer `v3.28.0 / v5.50` features including Live Studio Bridge, Smart FPS Re-Pull, and all 5 Studio animators)*.
 > Also available as a 9-page PDF: **[View / Download PDF (1.6 MB)](Kanir_RBX_Face_Visual_Guide.pdf)**.
 
 ### Quick Jump
